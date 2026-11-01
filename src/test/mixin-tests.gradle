@@ -1,0 +1,95 @@
+import groovy.json.JsonSlurper
+
+tasks.register('verifyProductionMixins') {
+    group = 'verification'
+    description = 'Checks refmaps and all generated Shadow mappings in the reobfuscated distribution jar.'
+    dependsOn 'reobfJar'
+    def distributionJar = tasks.named('jar', Jar).flatMap { it.archiveFile }
+    def shadowMappings = layout.buildDirectory.file('generated/mixin-mappings/createapparel.tsrg')
+    inputs.file(distributionJar)
+    inputs.file(shadowMappings)
+    doLast {
+        new java.util.zip.ZipFile(distributionJar.get().asFile).withCloseable { archive ->
+            def json = new JsonSlurper()
+            def readJson = { String name ->
+                def entry = archive.getEntry(name)
+                if (entry == null) throw new GradleException("Missing Mixin resource: ${name}")
+                archive.getInputStream(entry).withCloseable { json.parse(it, 'UTF-8') }
+            }
+            def manifest = archive.getInputStream(archive.getEntry('META-INF/MANIFEST.MF')).withCloseable {
+                new java.util.jar.Manifest(it)
+            }
+            def configs = manifest.mainAttributes.getValue('MixinConfigs').split(',')
+            configs.each { name ->
+                def config = readJson(name)
+                def unmappedConfig = name in ['createapparel.destroy.mixins.json', 'createapparel.destroy_jei.mixins.json']
+                if (!unmappedConfig && config.refmap != 'createapparel.refmap.json')
+                    throw new GradleException("Unexpected refmap in ${name}: ${config.refmap}")
+                if (config.refmap) {
+                    def refmap = readJson(config.refmap)
+                    if (!refmap.mappings || refmap.mappings != refmap.data.searge)
+                        throw new GradleException("Missing or inconsistent SRG refmap: ${config.refmap}")
+                }
+                ((config.mixins ?: []) + (config.client ?: []) + (config.server ?: [])).each { mixin ->
+                    if (archive.getEntry(config.package.replace('.', '/') + '/' + mixin + '.class') == null)
+                        throw new GradleException("Missing configured Mixin: ${mixin}")
+                }
+            }
+            String owner = null
+            String members = null
+            int checkedMembers = 0
+            shadowMappings.get().asFile.eachLine('UTF-8') { line ->
+                if (!line.trim()) return
+                def parts = line.trim().split(/\s+/)
+                if (owner != parts[0]) {
+                    owner = parts[0]
+                    def entry = archive.getEntry(owner + '.class')
+                    if (entry == null) throw new GradleException("Missing mapped Mixin: ${owner}")
+                    def output = new ByteArrayOutputStream()
+                    def jdk = javaToolchains.launcherFor(java.toolchain).get().metadata.installationPath
+                    exec {
+                        commandLine jdk.file('bin/javap').asFile, '-p', '-classpath',
+                                distributionJar.get().asFile, owner.replace('/', '.')
+                        standardOutput = output
+                    }
+                    members = output.toString('UTF-8')
+                }
+                if (parts.length >= 3) {
+                    def mappedName = parts[-1]
+                    def suffix = parts.length == 3 ? ';' : '('
+                    if (!members.contains(' ' + mappedName + suffix)
+                            || (parts[1] != mappedName && members.contains(' ' + parts[1] + suffix)))
+                        throw new GradleException("Mixin member was not reobfuscated: ${owner}.${parts[1]} -> ${mappedName}")
+                    checkedMembers++
+                }
+            }
+            if (checkedMembers < 6) throw new GradleException("Shadow mappings are incomplete: ${checkedMembers}")
+            logger.lifecycle("Production Mixin audit passed: ${configs.length} configs, refmap, ${checkedMembers} remapped members.")
+        }
+    }
+}
+
+tasks.named('check').configure { dependsOn 'verifyProductionMixins' }
+
+sourceSets {
+    releaseMixinTest {
+        java.setSrcDirs(['src/test/release/java'])
+        resources.setSrcDirs(['src/test/release/resources'])
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath + sourceSets.gameTest.output
+    }
+}
+
+tasks.register('releaseMixinTestJar', Jar) {
+    group = 'verification'
+    description = 'Builds a separate, reobfuscated Retail GameTest mod for the installed Forge server.'
+    archiveBaseName = 'apparel-release-tests'
+    from sourceSets.releaseMixinTest.output
+    from(sourceSets.gameTest.output) { include 'com/rexhub/createapparel/gametest/RetailSetupGameTests*.class' }
+    finalizedBy 'reobfReleaseMixinTestJar'
+}
+
+reobf { releaseMixinTestJar {} }
+
+tasks.matching { it.name == 'reobfReleaseMixinTestJar' }.configureEach {
+    libraries.from(sourceSets.main.output.classesDirs)
+}

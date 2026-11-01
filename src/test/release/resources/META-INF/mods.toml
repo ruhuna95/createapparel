@@ -1,0 +1,15 @@
+modLoader="javafml"
+loaderVersion="[47,)"
+license="MIT"
+
+[[mods]]
+modId="apparel_release_tests"
+version="1"
+displayName="Apparel Release Mixin Tests"
+
+[[dependencies.apparel_release_tests]]
+modId="createapparel"
+mandatory=true
+versionRange="[0.1.1,)"
+ordering="AFTER"
+side="BOTH"

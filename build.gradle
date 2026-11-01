@@ -361,17 +361,25 @@ tasks.withType(JavaCompile).configureEach {
 }
 
 def mannequinRefmapDirectory = layout.buildDirectory.dir('generated/mixin')
+def mixinMappings = layout.buildDirectory.file('generated/mixin-mappings/createapparel.tsrg')
 sourceSets.main.resources.srcDir(mannequinRefmapDirectory)
 
 tasks.named('compileJava', JavaCompile).configure {
     dependsOn 'createMcpToSrg'
     def refmap = mannequinRefmapDirectory.get().file('createapparel.refmap.json').asFile
     outputs.file(refmap)
+    outputs.file(mixinMappings)
     options.compilerArgs += [
             '-AmappingTypes=tsrg',
             "-AreobfTsrgFile=${layout.buildDirectory.file('createMcpToSrg/output.tsrg').get().asFile}",
-            "-AoutRefMapFile=${refmap}"
+            "-AoutRefMapFile=${refmap}",
+            "-AoutTsrgFile=${mixinMappings.get().asFile}"
     ]
+}
+
+tasks.matching { it.name == 'reobfJar' }.configureEach {
+    dependsOn 'compileJava'
+    extraMappings.from(mixinMappings)
 }
 
 tasks.named('processResources', ProcessResources).configure {
@@ -487,3 +495,4 @@ apply from: 'src/test/citizen-gauge-tests.gradle'
 apply from: 'src/test/fashion-tests.gradle'
 apply from: 'src/test/multiplayer-tests.gradle'
 apply from: 'src/test/escalated-tests.gradle'
+apply from: 'src/test/mixin-tests.gradle'

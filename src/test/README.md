@@ -1,5 +1,28 @@
 # 自動検証
 
+## 配布JARのMixin検証
+
+通常の`build`は`verifyProductionMixins`で、再難読化後のJARに含まれる5設定、共通refmapとSRGデータ、生成された全Shadowマッピングの適用を検査する。`@Shadow`はrefmapだけでは変換されないため、Annotation Processorの`outTsrgFile`を`reobfJar.extraMappings`へ渡す必要がある。
+
+インストール済みの通常Forge 47.4.10クライアントとMinecraft 1.20.1のライブラリ・Assetを使う起動確認:
+
+```powershell
+.\gradlew.bat build --offline
+.\src\test\start-release-client.ps1 -Jar build/libs/createapparel-1.20.1-forge-0.1.1.jar
+```
+
+新規の`run/release-tests/client-<時刻>/`へ配布JARと、Gradleキャッシュにある未変換のCreate 6.0.8-289、Registrate、Ponder、Flywheel、MixinExtrasをコピーする。開発用クラス・ForgeGradleのrunClient・開発用refmap再変換は使わない。起動済みのローカル専用サーバーへ参加する場合は`-ServerAddress 127.0.0.1:<port>`を付ける。Minecraftの場所は`-MinecraftDirectory`で指定できる。認証情報は読み込まず、検証用オフラインPlayerを使用する。参加先もlocalhostの検証用オフラインサーバーとする。生成先は既存ディレクトリを拒否する。
+
+配布JARのRetail機能は、通常Forgeインストーラーの`--installServer`で作成した専用の検証用ディレクトリで確認する。製品JARだけを入れた通常起動・Client接続を先に確認してから、次の別MODを追加する。
+
+```powershell
+.\gradlew.bat releaseMixinTestJar --offline
+```
+
+`build/libs/apparel-release-tests-0.1.1.jar`を検証用Serverの`mods/`へ追加し、`src/test/resources/gameteststructures/`をServerの`gameteststructures/`へコピーする。製品JARと同じ未変換の依存MODを使い、通常の`forgeserver`を起動する。テストMODは通常Server上で独立したGameTestTickerを使い、既存`RetailSetupGameTests`の16件を実行する。`release_retail.snbt`の32×16×32領域で各Fixtureを分離する。`RELEASE_RETAIL_TESTS_PASSED 16`を成功条件とし、失敗印・タイムアウトを成功扱いにしない。完了後はServerを停止する。テスト実行は新規または使い捨てのWorldに限定する。
+
+このテストMODの再難読化には、製品クラス経由のMinecraft継承メソッドも変換するため`sourceSets.main.output.classesDirs`を渡す。テストMOD・GameTestクラス・追加マッピングファイルは配布対象の`createapparel-*.jar`へ含めない。リリース成果物は`createapparel-1.20.1-forge-<version>.jar`だけとする。
+
 ## 実2クライアントのMultiplayer検証
 
 ```powershell
