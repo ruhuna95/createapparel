@@ -2,7 +2,9 @@ param(
     [switch]$Offline,
     [switch]$OptionalRecipes,
     [switch]$Destroy,
-    [switch]$Escalated
+    [switch]$Escalated,
+    [switch]$Production,
+    [switch]$AcceptEula
 )
 
 $ErrorActionPreference = 'Stop'
@@ -54,6 +56,19 @@ try {
             $ErrorActionPreference = $previousErrorAction
         }
         if ($taskExitCode -ne 0) { throw 'Citizen route validation with Escalated failed.' }
+    }
+    if ($Production) {
+        $productionArguments = $gradleArguments + 'runProductionMixinTests'
+        if ($AcceptEula) { $productionArguments += '-PproductionAcceptEula=true' }
+        $previousErrorAction = $ErrorActionPreference
+        try {
+            $ErrorActionPreference = 'Continue'
+            & .\gradlew.bat @productionArguments 2>&1 | ForEach-Object { Write-Host $_ }
+            $taskExitCode = $LASTEXITCODE
+        } finally {
+            $ErrorActionPreference = $previousErrorAction
+        }
+        if ($taskExitCode -ne 0) { throw 'Normal NeoForge production validation failed.' }
     }
     Write-Host 'Datagen, JUnit/build, and dedicated GameTest validation passed.'
 } finally {

@@ -124,3 +124,4 @@ publishing { publications { register('mavenJava', MavenPublication) { from compo
 idea { module { downloadSources = true; downloadJavadoc = true } }
 
 apply from: 'src/test/game-tests.gradle'
+apply from: 'src/test/production-tests.gradle'

@@ -503,7 +503,79 @@ Destroy導入時も共通銀Tagが空なら鏡は自動Fallbackとなる。以�
 
 変更前後を直接比較する場合は同じマシン・Resource・テストコードで、変更前に `-PgaugeRenderReference=record`、変更後に `-PgaugeRenderReference=compare` を指定する。build/citizen-render-reference.propertiesにシーンごとのRGBAと頂点属性・要求RenderTypeのSHA-256を保存する。生成Textureの数値IDとJVM固有のShader supplier Lambda識別子だけは正規化し、色・UV・法線・光源・overlay・頂点順は正規化しない。基準が無ければcompareは失敗し、比較漏れも失敗する。off（既定）でも描画の空出力・LOD輪郭・Texture再生成・寿命検証は行うが、変更前との一致とは報告しない。画像QAの全シーンが完了する前の失敗では基準を保存しない。
 
-build内のverifyProductionRenderingは再難読化後のjarを検査し、品質QAクラス、廃止した診断API、試作Mixin設定の混入を拒否する。基準画像・過去ログはbuild配下だけで、配布jarやソース管理へ含めない。
+build内のverifyProductionRenderingは配布jarを検査し、品質QAクラス、廃止した診断API、試作Mixin設定の混入を拒否する。基準画像・過去ログはbuild配下だけで、配布jarやソース管理へ含めない。
+
+## NeoForge配布JARのMixin検証
+
+```powershell
+.\gradlew.bat build
+.\gradlew.bat verifyProductionMixins
+.\gradlew.bat prepareProductionEnvironment
+.\gradlew.bat runProductionClientTests
+# Accept https://aka.ms/MinecraftEULA before passing this option.
+.\gradlew.bat runProductionMixinTests -PproductionAcceptEula=true
+# Optional addition to the existing full validation entry point:
+.\src\test\validate.ps1 -Production -AcceptEula
+```
+
+`build` → `check` → `verifyProductionMixins`は、NeoForge 1.21.1のMojang名をそのまま照合する。
+Forge 1.20.1用のTSRG生成、refmap、reobfJar／extraMappingsは使用しない。
+全Mixin設定と`neoforge.mods.toml`の登録集合、設定先クラス・plugin、`@Mixin`を持つ全クラスの登録、
+バージョン、テストクラス・マッピング・埋め込み依存の混入を検査する。
+ASMでShadowの名前・フィールド型・static／final、Accessor／Invoker（constructorを含む）のdescriptor、
+Injection先メソッド、callback引数、INVOKE命令のowner／名前／descriptor／ordinal、
+WrapOperation／Redirectの操作引数と戻り値を照合する。
+未対応のInjection種別やsliceを追加すると検証を失敗させ、検証器の対応漏れを見逃さない。
+通常buildではパッチ済みコンパイル対象と、runtime設定に依存せず取得するJEIの実装JARを使う。
+`ProductionMixinVerifierTest`は誤ったShadow名・型・static、Injection descriptor、呼出し位置、
+設定欠損・登録不一致・refmap・配布混入などを意図的に作り、検査失敗を確認する。
+
+| 設定 | 対象Mixin（全16件） | 照合内容 |
+| --- | --- | --- |
+| apparel | PlayerApparelMigrationMixin | Entity.load／RETURN |
+| 本体 | RenderSystemAccessor、GameRendererMixin、MirrorGameRendererMixin、MirrorLevelRendererMixin、MirrorMinecraftMixin、CreativeInventoryGaugeMixin | vertexSorting、Mannequin pick、鏡描画、可視section／frustum、render target、Creative slot accessor／invoker |
+| photo | CraftingMenuAccessor、CraftingInputMixin | TransientCraftingContainer.menu、CraftingInputへの状態追加 |
+| retail | RetailBlockEntityMixin、RetailLevelMixin、RetailItemHandlerMixin、RetailCarriedSlotMixin | lifecycle、Level変更、NeoForge handlerの各descriptor、ServerPlayer shadowとPacketUtilsのINVOKE |
+| destroy | LegacyElementMixin | private constructor Invoker／clinit末尾、remap=false、optional plugin |
+| destroy_jei | DestroyJeiMixin | registerRecipes／HEAD、remap=false、Destroy＋JEIのoptional plugin |
+| jei | ScreenHelperMixin | getGuiProperties／HEAD、remap=false、JEIのoptional plugin |
+
+`prepareProductionEnvironment`は公式NeoForgeインストーラーで通常client／serverを構築し、
+インストール済みMinecraft／NeoForgeの実バイトコードに対しても同じ静的検証を実行する。
+名前に`-srg.jar`が残るインストーラー生成物でも、SRG名を期待せず実際のMojang名とdescriptorで照合する。
+JEI／Destroyはこの静的照合にだけ使用し、実機のmodsへは導入しない。
+
+実機検証はWindowsとJava 21、ネットワーク、OpenGL表示環境が必要。
+`runProductionClientTests`はEULA設定を変更せず、通常clientの必須依存だけの起動と、
+別テストMODでのタイトル画面到達・スクリーンショット保存を検査する。
+`runProductionMixinTests`は必須依存だけの通常clientとDedicated Serverを起動し、
+サーバーログで実際のログインを確認する。次に独立した`apparel-production-probe` JARを追加して別Worldで起動し、
+client／serverの両方の成功markerと正常終了を要求する。
+probeは実際のスロット変更Packetを1→0と送信し、RetailCarriedSlotMixinによるリンク解除を検査する。
+変更前後の最終スロットを0に戻すことで、最終slotの変化だけによる解除と区別する。
+さらにサーバーの同一tick内で通常Packet handlerを1→0の順に直接実行し、player tickの監視処理が動く前に
+実際のリンクセッションが解除されることを確認する。ネットワーク経路だけの検査とは別にMixin固有の動作を検証する。
+CraftingInputの追加interface・状態保持、RenderSystem accessor、鏡Rendererのinterfaceも検査し、接続中の画像を保存する。
+
+ログのMixin適用エラー、InjectionError、Shadow解決エラー、probe失敗、クラッシュ、期限超過はタスク失敗となる。
+`verifyProductionLogChecks`（Windowsの通常buildに含む）は10ケースでログ分類を検証する。
+依存Ponderのrefmap警告と、JetBrainsのannotation未同梱に由来するWARNは適用エラーとして扱わず、ログに残す。
+単なるGradleの終了コードやclientプロセス生成を成功扱いしない。
+通常環境の起動にはModDevGradleのrun／DevLaunch／展開クラス・開発用Mixinオプションを使用しない。
+Create、Ponder、Flywheel、Registrateは既存gradle.propertiesのバージョンの配布JARを使う。
+
+毎回`run/production-tests/<固有ID>/`を新設し、localhostの空きportを使う。
+Windowsのパス長制限を避けるため、インストール先のサブディレクトリは`c/`・`s/`、固有IDは短い12桁とする。
+EULA承諾は`-PproductionAcceptEula=true`を明示した専用サーバーにだけ適用する。
+準備済みでWorld起動前のディレクトリは`-PproductionPreparedRoot=<絶対パス>`で指定できる。
+起動済みWorldへの上書き・再利用を拒否する。client単独検証後も、server試験用の新規Worldは作成できる。
+公式リソースは`run/production-cache/`へ保存し、アセットは既存NeoFormキャッシュがあれば読み取り専用で共有する。
+通常の`.minecraft`・既存ワールド・アカウント情報にはアクセスしない。
+probe・検証器・テスト専用metadataはsrc/test配下の独立source setで、製品JARへ含めない。
+ログ・画像・失敗時のデータは検証ディレクトリへ残す。
+
+静的検証はMixin適用を完全には再現しない。実機probeも全Injectionの機能動作を網羅しないため、
+既存GameTest／画面・描画QAを維持する。任意MOD導入時の起動や他MODとの競合は追加の組合せ検証が必要。
 
 ## Server側の性能検証（今回の整理対象外）
 

@@ -1,0 +1,126 @@
+import groovy.json.JsonOutput
+
+configurations { productionMixinTargets { transitive = false } }
+dependencies { productionMixinTargets "mezz.jei:jei-${minecraft_version}-neoforge:${jei_version}" }
+def mixinTargets = sourceSets.main.compileClasspath + configurations.productionMixinTargets
+
+sourceSets {
+    mixinVerifier {
+        java.setSrcDirs(['src/test/production/verifier'])
+        resources.setSrcDirs([])
+        compileClasspath = sourceSets.main.compileClasspath
+        runtimeClasspath = output + compileClasspath
+    }
+    productionProbe {
+        java.setSrcDirs(['src/test/production/probe'])
+        resources.setSrcDirs(['src/test/production/resources'])
+        compileClasspath = sourceSets.main.output + sourceSets.main.compileClasspath
+    }
+}
+
+sourceSets.test.compileClasspath += sourceSets.mixinVerifier.output
+sourceSets.test.runtimeClasspath += sourceSets.mixinVerifier.output
+
+def distributionJar = tasks.named('jar', Jar).flatMap { it.archiveFile }
+def auditInput = layout.buildDirectory.file('production-tests/audit-input.json')
+tasks.register('prepareProductionMixinAudit') {
+    dependsOn 'jar', 'mixinVerifierClasses'
+    inputs.files(mixinTargets, sourceSets.main.output)
+    inputs.files(sourceSets.findAll { it.name != 'main' }.collect { it.java })
+    outputs.file(auditInput)
+    doLast {
+        def mainClasses = sourceSets.main.output.classesDirs.asFileTree.matching { include '**/*.class' }.files.collect { entry ->
+            def root = sourceSets.main.output.classesDirs.files.find { entry.toPath().startsWith(it.toPath()) }
+            root.toPath().relativize(entry.toPath()).toString().replace('\\', '/')
+        }.sort()
+        def configs = sourceSets.main.resources.asFileTree.matching { include '**/*mixins.json' }.files.collect { it.name }.sort()
+        def testClasses = sourceSets.findAll { it.name != 'main' }.collectMany { sources ->
+            sources.java.files.findAll { it.name.endsWith('.java') }.collect { entry ->
+                def root = sources.java.srcDirs.find { entry.toPath().startsWith(it.toPath()) }
+                root.toPath().relativize(entry.toPath()).toString().replace('\\', '/').replaceAll(/\.java$/, '')
+            }
+        }.unique().sort()
+        def input = [classpath: mixinTargets.files.collect { it.absolutePath },
+                     classes: mainClasses, forbiddenClasses: testClasses, configs: configs, version: mod_version]
+        auditInput.get().asFile.parentFile.mkdirs()
+        auditInput.get().asFile.setText(JsonOutput.prettyPrint(JsonOutput.toJson(input)), 'UTF-8')
+    }
+}
+
+tasks.register('verifyProductionMixins', JavaExec) {
+    group = 'verification'
+    description = 'Audits distribution Mixin registration, bytecode descriptors, injection sites and packaging in Mojang mappings.'
+    dependsOn 'prepareProductionMixinAudit'
+    javaLauncher = javaToolchains.launcherFor(java.toolchain)
+    classpath = sourceSets.mixinVerifier.runtimeClasspath
+    mainClass = 'com.rexhub.createapparel.validation.ProductionMixinVerifier'
+    inputs.file(distributionJar)
+    inputs.file(auditInput)
+    doFirst { args distributionJar.get().asFile.absolutePath, auditInput.get().asFile.absolutePath }
+}
+tasks.named('check').configure { dependsOn 'verifyProductionMixins' }
+
+tasks.register('verifyProductionLogChecks', Exec) {
+    group = 'verification'
+    description = 'Checks that Mixin errors fail validation and dependency metadata warnings do not masquerade as errors.'
+    onlyIf { System.getProperty('os.name').toLowerCase().contains('windows') }
+    commandLine 'powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', file('src/test/production/test-log-checks.ps1').absolutePath
+}
+tasks.named('check').configure { dependsOn 'verifyProductionLogChecks' }
+
+tasks.register('productionProbeJar', Jar) {
+    group = 'verification'
+    archiveBaseName = 'apparel-production-probe'
+    destinationDirectory = layout.buildDirectory.dir('production-tests')
+    from sourceSets.productionProbe.output
+}
+
+configurations {
+    productionInstaller
+    productionMods { transitive = false }
+}
+dependencies {
+    productionInstaller "net.neoforged:neoforge:${neo_version}:installer"
+    productionMods "com.simibubi.create:create-${minecraft_version}:${create_version}:slim"
+    productionMods "net.createmod.ponder:ponder-neoforge:${ponder_version}+mc${minecraft_version}"
+    productionMods "com.tterrag.registrate:Registrate:${registrate_version}"
+    productionMods "dev.engine-room.flywheel:flywheel-neoforge-${minecraft_version}:${flywheel_version}"
+}
+
+tasks.register('prepareProductionLaunch') {
+    group = 'verification'
+    description = 'Resolves official installer and production-only mod jars for isolated validation.'
+    dependsOn 'build', 'productionProbeJar'
+    doLast {
+        def launch = [java: javaToolchains.launcherFor(java.toolchain).get().executablePath.asFile.absolutePath,
+                      minecraft: minecraft_version, neoforge: neo_version,
+                      jar: distributionJar.get().asFile.absolutePath,
+                      probe: tasks.named('productionProbeJar', Jar).get().archiveFile.get().asFile.absolutePath,
+                      audit: auditInput.get().asFile.absolutePath,
+                      verifierClasspath: sourceSets.mixinVerifier.runtimeClasspath.asPath,
+                      optionalTargets: configurations.productionMixinTargets.files.collect { it.absolutePath } +
+                              sourceSets.main.compileClasspath.files.findAll { it.name.startsWith('destroy-') }.collect { it.absolutePath },
+                      installer: configurations.productionInstaller.singleFile.absolutePath,
+                      mods: configurations.productionMods.files.collect { it.absolutePath }]
+        def input = file('build/production-tests/launch-input.json')
+        input.parentFile.mkdirs()
+        input.setText(JsonOutput.prettyPrint(JsonOutput.toJson(launch)), 'UTF-8')
+    }
+}
+
+['prepareProductionEnvironment', 'runProductionClientTests', 'runProductionMixinTests'].each { name ->
+    tasks.register(name, Exec) {
+        group = 'verification'
+        description = name == 'prepareProductionEnvironment' ? 'Installs isolated normal NeoForge without starting Minecraft.' :
+                'Tests normal NeoForge client/server startup, connection and Mixin regressions using distribution jars.'
+        dependsOn 'prepareProductionLaunch'
+        doFirst {
+            commandLine 'powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
+                    file('src/test/run-production.ps1').absolutePath, '-LaunchInput', file('build/production-tests/launch-input.json').absolutePath
+            if (name == 'prepareProductionEnvironment') args '-PrepareOnly'
+            if (name == 'runProductionClientTests') args '-ClientOnly'
+            if (providers.gradleProperty('productionAcceptEula').getOrElse('false').toBoolean()) args '-AcceptEula'
+            if (providers.gradleProperty('productionPreparedRoot').isPresent()) args '-PreparedRoot', providers.gradleProperty('productionPreparedRoot').get()
+        }
+    }
+}
