@@ -44,12 +44,10 @@ public final class SewingMachineRenderer extends SmartBlockEntityRenderer<Sewing
         Direction facing = state.getValue(HorizontalKineticBlock.HORIZONTAL_FACING);
         Direction.Axis axis = KineticBlockEntityRenderer.getRotationAxisOf(blockEntity);
         float angle = KineticBlockEntityRenderer.getAngleForBe(blockEntity, blockEntity.getBlockPos(), axis);
-        float modelAngle = facing.getAxisDirection() == Direction.AxisDirection.NEGATIVE ? angle : -angle;
         VertexConsumer buffer = bufferSource.getBuffer(RenderType.cutoutMipped());
 
-        SuperByteBuffer rotating = CachedBuffers.partial(ModPartialModels.SEWING_MACHINE_ROTATING, state)
-                .rotateCentered(modelAngle, Direction.SOUTH)
-                .light(light);
+        SuperByteBuffer rotating = CachedBuffers.partial(ModPartialModels.SEWING_MACHINE_ROTATING, state);
+        KineticBlockEntityRenderer.standardKineticRotationTransform(rotating, blockEntity, light);
         orientToFacing(rotating, facing);
         rotating.renderInto(poseStack, buffer);
 
