@@ -250,12 +250,7 @@ public final class ApparelCommand {
                                                 context,
                                                 BoolArgumentType.getBool(context, "force")
                                         ))))
-                        .then(Commands.literal("forceHideArmor")
-                                .then(Commands.argument("force", BoolArgumentType.bool())
-                                        .executes(context -> setForceHideArmor(
-                                                context,
-                                                BoolArgumentType.getBool(context, "force")
-                                        ))))
+                        .then(armorVisibilityCommand())
                         .then(Commands.literal("chest")
                                 .then(Commands.literal("flat")
                                         .executes(context -> setChestProfile(context, ChestProfile.FLAT)))
@@ -456,14 +451,17 @@ public final class ApparelCommand {
         return updateAppearance(context, inventory -> inventory.setForceSkin(forced), "Force skin", forced);
     }
 
-    private static int setForceHideArmor(CommandContext<CommandSourceStack> context, boolean forced)
-            throws CommandSyntaxException {
-        return updateAppearance(
-                context,
-                inventory -> inventory.setForceHideArmor(forced),
-                "Force hide armor",
-                forced
-        );
+    private static ArgumentBuilder<CommandSourceStack, ?> armorVisibilityCommand() {
+        var command = Commands.literal("armorVisibility");
+        for (ArmorVisibilitySlot slot : ArmorVisibilitySlot.values()) {
+            command.then(Commands.literal(slot.key())
+                    .then(Commands.argument("visible", BoolArgumentType.bool()).executes(context -> {
+                        boolean visible = BoolArgumentType.getBool(context, "visible");
+                        return updateAppearance(context, inventory -> inventory.setArmorVisibility(slot, visible),
+                                "Armor visibility " + slot.key(), visible);
+                    })));
+        }
+        return command;
     }
 
     private static int setChestProfile(CommandContext<CommandSourceStack> context, ChestProfile profile)

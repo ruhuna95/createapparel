@@ -22,7 +22,7 @@ public record ApparelInventorySyncPacket(
         List<ItemStack> contents,
         Map<GarmentSlot, EquippedStyleState> styles,
         boolean forceSkin,
-        boolean forceHideArmor,
+        int armorVisibility,
         ArmProfile armProfile,
         ChestProfile chestProfile,
         SkinTone skinTone
@@ -43,7 +43,7 @@ public record ApparelInventorySyncPacket(
             styles.getOrDefault(slot, EquippedStyleState.EMPTY).write(buffer);
         }
         buffer.writeBoolean(forceSkin);
-        buffer.writeBoolean(forceHideArmor);
+        buffer.writeByte(armorVisibility);
         buffer.writeEnum(armProfile);
         buffer.writeEnum(chestProfile);
         buffer.writeEnum(skinTone);
@@ -71,7 +71,7 @@ public record ApparelInventorySyncPacket(
                 contents,
                 styles,
                 buffer.readBoolean(),
-                buffer.readBoolean(),
+                buffer.readUnsignedByte(),
                 buffer.readEnum(ArmProfile.class),
                 buffer.readEnum(ChestProfile.class),
                 buffer.readEnum(SkinTone.class)
@@ -86,7 +86,7 @@ public record ApparelInventorySyncPacket(
                         contents,
                         styles,
                         forceSkin,
-                        forceHideArmor,
+                        armorVisibility,
                         armProfile,
                         chestProfile,
                         skinTone

@@ -103,6 +103,7 @@ public final class ModConfigs {
     public enum MirrorQuality { OFF, LOW, MEDIUM, HIGH }
 
     public static final class Client {
+        public final ForgeConfigSpec.BooleanValue armorVisibilityToggle;
         public final ForgeConfigSpec.DoubleValue citizenLod0Distance, citizenLod1Distance, citizenLod2Distance, citizenLodHysteresis;
         public final ForgeConfigSpec.IntValue routeMarkerRenderDistance;
         public final ForgeConfigSpec.BooleanValue enabled;
@@ -118,6 +119,9 @@ public final class ModConfigs {
         public final ForgeConfigSpec.IntValue nearbyReflectionFps;
         public final ForgeConfigSpec.DoubleValue updateBudgetMillis;
         private Client(ForgeConfigSpec.Builder builder) {
+            builder.push("armorVisibilityToggle");
+            armorVisibilityToggle = builder.define("enabled", true);
+            builder.pop();
             builder.push("citizenRendering");
             citizenLod0Distance = builder.defineInRange("lod0Distance", 12.0, 1.0, 512.0);
             citizenLod1Distance = builder.defineInRange("lod1Distance", 32.0, 1.0, 512.0);

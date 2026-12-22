@@ -248,6 +248,7 @@
   "gem.createapparel.pearl": "Pearl",
   "gem.createapparel.ruby": "Ruby",
   "gem.createapparel.sapphire": "Sapphire",
+  "gui.createapparel.toggle_armor": "Toggle armor visibility",
   "guide.createapparel.advertisement.tooltip.behaviour1": "Poster: one block wide, two blocks tall, hung on a wall like a painting. Add blank billboard or signage panels to complete a rectangle. Removed billboard panels are blank until the final panel is collected. Sneak-place for an independent group. Link a shop with the Smart Phone.",
   "guide.createapparel.advertisement.tooltip.condition1": "Place and configure",
   "guide.createapparel.advertisement.tooltip.summary": "Displays a local photo or a shared signage channel as one connected rectangular advertisement.",

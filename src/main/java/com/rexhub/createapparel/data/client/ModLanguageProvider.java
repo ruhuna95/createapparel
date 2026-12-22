@@ -21,6 +21,7 @@ public final class ModLanguageProvider extends LanguageProvider {
 
     @Override
     protected void addTranslations() {
+        add("gui.createapparel.toggle_armor", "Toggle armor visibility");
         FashionLanguage.add(this::add, false);
         addItem(ModItems.OLD_CLOTH, "Old Cloth");
         add("entity.minecraft.villager.createapparel.tailor", "Tailor");

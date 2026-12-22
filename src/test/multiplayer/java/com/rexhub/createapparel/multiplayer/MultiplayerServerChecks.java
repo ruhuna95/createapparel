@@ -50,6 +50,7 @@ public final class MultiplayerServerChecks {
     private static long started;
     private static boolean done;
     private static ServerPlayer deadPlayer;
+    private static ItemStack savedShirt;
 
     private MultiplayerServerChecks() { }
 
@@ -91,9 +92,22 @@ public final class MultiplayerServerChecks {
                         publish(server, 20, "restart", true);
                     } else {
                         createFixture(server);
+                        var commands = server.getCommands();
+                        for (var part : com.rexhub.createapparel.apparel.ArmorVisibilitySlot.values()) {
+                            for (boolean visible : new boolean[]{true, false}) {
+                                int targets = commands.performPrefixedCommand(server.createCommandSourceStack(),
+                                        "createapparel body @a armorVisibility " + part.key() + " " + visible);
+                                MultiplayerProbe.require(targets == 2 && part.visible(apparel(a).armorVisibility()) == visible
+                                        && part.visible(apparel(b).armorVisibility()) == visible, "Armor command before equip");
+                            }
+                        }
+                        commands.performPrefixedCommand(server.createCommandSourceStack(), "createapparel body @a armorVisibility helmet true");
                         near(a, level, 0); near(b, level, 1);
                         for (var player : new ServerPlayer[]{a, b}) {
-                            player.setGameMode(GameType.CREATIVE);
+                            player.setGameMode(player == a ? GameType.SURVIVAL : GameType.CREATIVE);
+                            player.setItemSlot(net.minecraft.world.entity.EquipmentSlot.HEAD, new ItemStack(net.minecraft.world.item.Items.IRON_HELMET));
+                            player.setItemSlot(net.minecraft.world.entity.EquipmentSlot.CHEST, new ItemStack(net.minecraft.world.item.Items.IRON_CHESTPLATE));
+                            player.setItemSlot(net.minecraft.world.entity.EquipmentSlot.LEGS, new ItemStack(net.minecraft.world.item.Items.IRON_LEGGINGS));
                             player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ModItems.SMART_PHONE.get()));
                             var shirt = new ItemStack(ModItems.SHIRT_LONGSLEEVES.get());
                             new com.rexhub.createapparel.garment.GarmentData(
@@ -112,6 +126,29 @@ public final class MultiplayerServerChecks {
                 }
                 case 1 -> {
                     if (!acknowledged()) return;
+                    if (apparel(a).armorVisibility() != 3 || apparel(b).armorVisibility() != 9) return;
+                    publish(server, 11, "armor-buttons", true);
+                }
+                case 11 -> {
+                    if (!acknowledged()) return;
+                    savedShirt = apparel(a).extractItem(GarmentSlot.TOP.ordinal(), 1, false);
+                    a.getInventory().setItem(10, savedShirt.copy());
+                    apparel(a).setForceSkin(true);
+                    publish(server, 12, "inventory-only", true);
+                }
+                case 12 -> {
+                    if (!acknowledged()) return;
+                    apparel(a).setForceSkin(false);
+                    apparel(a).setStackInSlot(GarmentSlot.FACE.ordinal(), new ItemStack(ModItems.GLASSES.get()));
+                    publish(server, 13, "glasses-only", true);
+                }
+                case 13 -> {
+                    if (!acknowledged()) return;
+                    a.getInventory().setItem(10, ItemStack.EMPTY);
+                    apparel(a).setStackInSlot(GarmentSlot.TOP.ordinal(), savedShirt);
+                    apparel(a).setStackInSlot(GarmentSlot.FACE.ordinal(), ItemStack.EMPTY);
+                    MultiplayerProbe.require(apparel(a).armorVisibility() == 3, "Re-equipping preserves preferences");
+                    a.setGameMode(GameType.CREATIVE);
                     var wardrobe = (WardrobeBlockEntity) level.getBlockEntity(WARDROBE);
                     NetworkHooks.openScreen(a, Objects.requireNonNull(wardrobe), WARDROBE);
                     NetworkHooks.openScreen(b, wardrobe, WARDROBE);
@@ -284,6 +321,7 @@ public final class MultiplayerServerChecks {
         for (var player : server.getPlayerList().getPlayers().stream().sorted(java.util.Comparator.comparing(ServerPlayer::getScoreboardName)).toList()) {
             var tag = new CompoundTag(); tag.putUUID("Id", player.getUUID()); tag.putString("Dimension", player.level().dimension().location().toString());
             tag.put("Top", apparel(player).getStack(GarmentSlot.TOP).save(new CompoundTag()));
+            tag.putInt("Armor", apparel(player).armorVisibility());
             tag.putString("Sleeves", stage == 2 ? "rolled" : apparel(player).styleState(GarmentSlot.TOP).styles().getOrDefault("sleeves", ""));
             players.add(tag);
         }

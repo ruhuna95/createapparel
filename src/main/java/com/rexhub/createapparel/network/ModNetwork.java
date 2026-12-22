@@ -15,7 +15,7 @@ import net.minecraftforge.network.simple.SimpleChannel;
 import java.util.List;
 
 public final class ModNetwork {
-    private static final String PROTOCOL_VERSION = "41";
+    private static final String PROTOCOL_VERSION = "42";
 
     private static SimpleChannel channel;
 
@@ -125,6 +125,16 @@ public final class ModNetwork {
         channel.messageBuilder(PhotographyStylesPacket.class, 19, NetworkDirection.PLAY_TO_CLIENT)
                 .encoder(PhotographyStylesPacket::encode).decoder(PhotographyStylesPacket::decode)
                 .consumerMainThread((packet, context) -> packet.handleClient()).add();
+        channel.messageBuilder(ArmorVisibilityPacket.class, 20, NetworkDirection.PLAY_TO_SERVER)
+                .encoder(ArmorVisibilityPacket::encode).decoder(ArmorVisibilityPacket::decode)
+                .consumerMainThread((packet, context) -> {
+                    var player = context.get().getSender();
+                    if (player != null) packet.handle(player);
+                }).add();
+    }
+
+    public static void updateArmorVisibility(ArmorVisibilityPacket packet) {
+        channel().sendToServer(packet);
     }
 
     private static SimpleChannel channel() {
@@ -171,7 +181,7 @@ public final class ModNetwork {
                 inventory.copyContents(),
                 inventory.copyStyles(),
                 inventory.forceSkin(),
-                inventory.forceHideArmor(),
+                inventory.armorVisibility(),
                 inventory.armProfile(),
                 inventory.chestProfile(),
                 inventory.skinTone()

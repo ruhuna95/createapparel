@@ -16,19 +16,10 @@ public final class PlayerApparelLayers {
 
     public static void add(PlayerRenderer renderer) {
         List<RenderLayer<AbstractClientPlayer, PlayerModel<AbstractClientPlayer>>> layers = layers(renderer);
-        int firstArmorLayer = -1;
-        for (int index = 0; index < layers.size(); index++) {
-            RenderLayer<AbstractClientPlayer, PlayerModel<AbstractClientPlayer>> layer = layers.get(index);
-            if (!(layer instanceof HumanoidArmorLayer<?, ?, ?>)) {
-                continue;
-            }
-            if (firstArmorLayer < 0) {
-                firstArmorLayer = index;
-            }
-            layers.set(index, new ArmorVisibilityLayer(renderer, layer));
-        }
-        if (firstArmorLayer < 0) {
-            throw new IllegalStateException("Player renderer has no HumanoidArmorLayer");
+        int firstArmorLayer = 0;
+        while (firstArmorLayer < layers.size()
+                && !(layers.get(firstArmorLayer) instanceof HumanoidArmorLayer<?, ?, ?>)) {
+            firstArmorLayer++;
         }
         layers.add(firstArmorLayer, new PlayerApparelLayer(renderer));
     }

@@ -248,6 +248,7 @@
   "gem.createapparel.pearl": "パール",
   "gem.createapparel.ruby": "ルビー",
   "gem.createapparel.sapphire": "サファイア",
+  "gui.createapparel.toggle_armor": "防具の表示切り替え",
   "guide.createapparel.advertisement.tooltip.behaviour1": "ポスターは横1×縦2マスで、絵画のように壁へ設置する。白紙看板・サイネージを矩形に並べて連結。看板の回収品は最後の1枚だけ写真入りになる。スニーク設置は独立。スマートフォンで購入先をリンクする。",
   "guide.createapparel.advertisement.tooltip.condition1": "設置と設定",
   "guide.createapparel.advertisement.tooltip.summary": "個別写真または配信チャンネルを、連結した矩形広告として表示する。",

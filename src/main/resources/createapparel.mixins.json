@@ -9,7 +9,11 @@
     "MirrorGameRendererMixin",
     "MirrorLevelRendererMixin",
     "MirrorMinecraftMixin",
-    "CreativeInventoryGaugeMixin"
+    "CreativeInventoryGaugeMixin",
+    "HumanoidArmorLayerMixin",
+    "CustomHeadLayerMixin",
+    "ElytraLayerMixin",
+    "BacktankArmorLayerMixin"
   ],
   "injectors": {
     "defaultRequire": 1

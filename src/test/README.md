@@ -31,6 +31,8 @@
 
 Java 17を使用する。専用source setの`src/test/multiplayer/`と`multiplayer-tests.gradle`で、127.0.0.1だけに待ち受ける通常Dedicated Serverと、異なる名前のClient A/Bを別JVMで起動する。新規の`run/multiplayer-tests/<RunId>/`だけを使用し、既存RunIdの上書きは拒否する。ポートの既定値は25585で、必要なら`-Port`を指定する。
 
+防具表示は装備前の複数対象コマンド、着用後のサバイバル（A）とクリエイティブ装備タブ（B）でのボタン操作、本人と追跡者の同期、死亡・次元移動・再起動後の状態を照合する。初回の画面は同じRunIdの `A-armor.png` と `B-armor.png` に出力する。A は画面を開いたまま最後の衣類を外して通常インベントリへ移し、forceSkin のみ、次にメガネのみの状態を確認する。全Garment Slotの単独着用、未着用、forceSkinのみ、衣類の一部取り外しと全16通りの設定はクライアントの描画スナップショットで検査する。ゴーグル、エリトラ、銅とネザライトのバックタンクは、未着用と頭アクセサリーのみの着用で頭・胸の4設定を切り替え、実際のレイヤーの頂点出力とゴーグル装備判定・飛行可否・空気供給元の検出を照合する。
+
 Apparelの自己／他Player同期、同じWardrobeからの実C2Sスタイル変更、Mannequin／Wall Hanger／Rack／Citizenの変更同期、Loomの糸表示、通常／Gateway／CrossingのRoute View、死亡と実Respawn、次元移動と再Tracking、両ClientとServerの実Chunk unload／reloadを検査する。続いて同じWorldを別JVMで再起動し、保存されたEntity UUID・装備・表示・Marker IDと再Login同期を照合する。操作指示・期待値・完了通知だけを共有ファイルへ出し、Clientの同期状態は製品の通信経路から受け取った状態で検査する。
 
 全プロセスの起動前にコンパイル・リソース準備を完了し、ForgeGradleのRunConfigから生成した引数でJavaを起動する。試験中に別のGradleから共有`build/resources`を更新しない。ログは`build/multiplayer-<RunId>-<initial|resume>-<Server|ClientA|ClientB>.log`。成功結果は同RunId内の`<initial|resume>-<server|A|B>-passed.txt`全6件で確認する。Launcherの終了コードだけを成功判定にしない。
