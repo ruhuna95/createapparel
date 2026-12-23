@@ -12,6 +12,7 @@ import java.util.Optional;
 import java.util.function.Function;
 
 public final class ApparelRenderFrame {
+    private final HumanoidRenderPose pose;
     private final Map<GarmentSlot, ResolvedGarment> garments = new EnumMap<>(GarmentSlot.class);
     private final Map<GarmentPartModel, DualEnvelopeDeformer.Pose> envelopes = new IdentityHashMap<>();
     private final Optional<GarmentHemGeometry.Slope> skirtSlope;
@@ -21,49 +22,59 @@ public final class ApparelRenderFrame {
     }
 
     public ApparelRenderFrame(Function<GarmentSlot, Optional<ResolvedGarment>> resolver, HumanoidModel<?> player, int lod) {
-        LegEnvelopeGeometry legs = new LegEnvelopeGeometry(player);
+        pose = new HumanoidRenderPose(player);
         for (GarmentSlot slot : GarmentSlot.values()) {
             resolver.apply(slot).ifPresent(garment -> {
                 garments.put(slot, garment);
                 for (var part : garment.parts()) {
                     part.model().legEnvelope().ifPresent(motion -> envelopes.computeIfAbsent(part.model(),
-                            ignored -> new DualEnvelopeDeformer.Pose(motion.geometry(), legs,
+                            ignored -> new DualEnvelopeDeformer.Pose(motion.geometry(), pose.legs(),
                                     motion.clearance() + (slot == GarmentSlot.OUTER || slot == GarmentSlot.COAT
                                             ? LegEnvelopeGeometry.layerClearance(slot) : 0),
-                                    slot != GarmentSlot.OUTER && slot != GarmentSlot.COAT, lod)));
+                                    pose.legs().seated() || slot != GarmentSlot.OUTER && slot != GarmentSlot.COAT, lod)));
                 }
             });
         }
         Optional<GarmentHemGeometry.Slope> bottomSlope = envelopeSlope(GarmentSlot.BOTTOM).or(() ->
                 garment(GarmentSlot.BOTTOM).flatMap(bottom -> GarmentHemGeometry.bottomGeometry(bottom)
                         .map(geometry -> GarmentHemGeometry.dualSlope(new DualEnvelopeDeformer.Pose(geometry,
-                                new LegEnvelopeGeometry(player, bottom), 0)))));
+                                new LegEnvelopeGeometry(pose.legs(), bottom), 0, pose.legs().usesLegTop())))));
         bottomSlope.ifPresent(slope -> garment(GarmentSlot.TOP).ifPresent(garment -> {
             for (var part : garment.parts()) {
                 var envelope = envelopes.get(part.model());
                 if (envelope != null) envelope.enclose(slope.envelope(), LegEnvelopeGeometry.layerClearance(GarmentSlot.TOP));
             }
         }));
-        skirtSlope = envelopeSlope(GarmentSlot.TOP).or(() -> bottomSlope);
-        skirtSlope.ifPresent(slope -> garment(GarmentSlot.OUTER).ifPresent(garment -> {
+        var innerSlope = envelopeSlope(GarmentSlot.TOP).or(() -> bottomSlope);
+        innerSlope.ifPresent(slope -> garment(GarmentSlot.OUTER).ifPresent(garment -> {
             for (var part : garment.parts()) {
                 var envelope = envelopes.get(part.model());
                 if (envelope != null) envelope.enclose(slope.envelope(), LegEnvelopeGeometry.layerClearance(GarmentSlot.OUTER));
             }
         }));
-        Optional<GarmentHemGeometry.Slope> coatInner = envelopeSlope(GarmentSlot.OUTER).or(() -> skirtSlope);
+        Optional<GarmentHemGeometry.Slope> coatInner = envelopeSlope(GarmentSlot.OUTER).or(() -> innerSlope);
         coatInner.ifPresent(slope -> garment(GarmentSlot.COAT).ifPresent(garment -> {
             for (var part : garment.parts()) {
                 var envelope = envelopes.get(part.model());
                 if (envelope != null) envelope.enclose(slope.envelope(), LegEnvelopeGeometry.layerClearance(GarmentSlot.COAT));
             }
         }));
+        var cover = firstEnvelope(GarmentSlot.COAT);
+        skirtSlope = cover.map(coat -> innerSlope.orElseGet(() -> GarmentHemGeometry.dualSlope(coat))
+                .underCoat(coat)).or(() -> innerSlope);
     }
 
     private Optional<GarmentHemGeometry.Slope> envelopeSlope(GarmentSlot slot) {
+        return firstEnvelope(slot).map(GarmentHemGeometry::dualSlope);
+    }
+
+    private Optional<DualEnvelopeDeformer.Pose> firstEnvelope(GarmentSlot slot) {
         return garment(slot).flatMap(garment -> garment.parts().stream()
-                .map(part -> envelopes.get(part.model())).filter(java.util.Objects::nonNull).findFirst()
-                .map(GarmentHemGeometry::dualSlope));
+                .map(part -> envelopes.get(part.model())).filter(java.util.Objects::nonNull).findFirst());
+    }
+
+    public HumanoidRenderPose pose() {
+        return pose;
     }
 
     public Optional<DualEnvelopeDeformer.Pose> envelope(GarmentPartModel part) {

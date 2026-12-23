@@ -79,12 +79,12 @@ public final class CitizenRenderer extends EntityRenderer<Citizen> {
             poseStack.translate(0, -1.5, 0);
             ClientGarmentAssets.INSTANCE.resolveBody(appearance.armProfile(), appearance.chestProfile()).ifPresent(parts ->
                     CommonGarmentRenderer.renderHumanoidSupport(parts, model, appearance.armProfile(), appearance.skinTone().tintRgb(),
-                            poseStack, buffer, light, overlay));
+                            poseStack, buffer, light, overlay, frame.pose()));
             ClientGarmentAssets.INSTANCE.resolveDefaultUnderwear(appearance.chestProfile(),
                     snapshot.garment(GarmentSlot.INNER_TOP).isEmpty() && snapshot.garment(GarmentSlot.TOP).isEmpty(),
                     snapshot.garment(GarmentSlot.INNER_BOTTOM).isEmpty()).ifPresent(parts ->
                     CommonGarmentRenderer.renderHumanoidSupport(parts, model, appearance.armProfile(), 0xFFFFFF,
-                            poseStack, buffer, light, overlay));
+                            poseStack, buffer, light, overlay, frame.pose()));
             var style = ClientCitizenAssets.INSTANCE.resolve(appearance.hairStyleId());
             var vertices = buffer.getBuffer(RenderType.entityCutoutNoCull(CitizenTextureCache.get(appearance, style)));
             model.head.render(poseStack, vertices, light, overlay);

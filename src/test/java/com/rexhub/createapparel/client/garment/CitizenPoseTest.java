@@ -61,6 +61,65 @@ class CitizenPoseTest {
         }
     }
     @Test
+    void translatedTwistedAndSeatedPartsUseVanillaTransformsAndShareEnvelopeVertices() throws Exception {
+        var skirt = DualEnvelopeDeformerTest.part("a_line_skirt/torso");
+        var motion = skirt.legEnvelope().orElseThrow();
+        for (var profile : ArmProfile.values()) {
+            boolean slim = profile == ArmProfile.SLIM;
+            var player = new net.minecraft.client.model.PlayerModel<>(net.minecraft.client.model.PlayerModel
+                    .createMesh(net.minecraft.client.model.geom.builders.CubeDeformation.NONE, slim)
+                    .getRoot().bake(64, 64), slim);
+            var citizen = new CitizenModel(CitizenModel.createBodyLayer().bakeRoot());
+            citizen.applyAge(CitizenAge.ADULT);
+            var mannequin = new MannequinModel(MannequinModel.createBodyLayer(slim).bakeRoot());
+            var previous = new ApparelRenderFrame(slot -> java.util.Optional.empty(), player);
+            var standing = new Matrix4f(previous.pose().local(player.leftArm).pose());
+            player.head.setRotation(-.5F, .45F, .18F);
+            player.body.setRotation(.21F, .78F, .1F);
+            player.leftArm.setRotation(-1.92F, .63F, -.5F);
+            player.rightArm.setRotation(-1.58F, -.12F, .04F);
+            player.leftLeg.setRotation(-1.4F, -.32F, -.08F);
+            player.rightLeg.setRotation(-1.17F, .38F, .12F);
+            int index = 0;
+            for (var part : parts(player)) {
+                part.setPos(part.x + .2F * index, part.y - .4F, part.z + index - 2);
+                part.xScale = 1.05F;
+                part.yScale = .9F + .03F * index;
+                part.zScale = .98F;
+                parts(citizen).get(index).copyFrom(part);
+                parts(mannequin).get(index++).copyFrom(part);
+            }
+            for (int lod = 0; lod <= 3; lod++) {
+                float[] expected = null;
+                for (var wearer : List.<HumanoidModel<?>>of(player, citizen, mannequin)) {
+                    var pose = new HumanoidRenderPose(wearer);
+                    for (var part : parts(wearer)) {
+                        var actual = pose.local(part);
+                        assertSame(actual, pose.local(part));
+                        var vanilla = new PoseStack();
+                        vanilla.scale(16, 16, 16);
+                        part.translateAndRotate(vanilla);
+                        vanilla.scale(1F / 16, 1F / 16, 1F / 16);
+                        assertTrue(vanilla.last().pose().equals(actual.pose(), 1e-5F));
+                        assertTrue(vanilla.last().normal().equals(actual.normal(), 1e-5F));
+                    }
+                    var envelope = new DualEnvelopeDeformer.Pose(motion.geometry(),
+                            new LegEnvelopeGeometry(wearer, pose), motion.clearance(), true, lod);
+                    var points = new float[envelope.mesh().positionCount() * 3];
+                    envelope.positions(points, new Vector3f());
+                    for (float value : points) assertTrue(Float.isFinite(value));
+                    if (expected == null) expected = points;
+                    else assertArrayEquals(expected, points, 1e-5F);
+                }
+            }
+            assertEquals(standing, previous.pose().local(player.leftArm).pose());
+            assertNotEquals(standing, new HumanoidRenderPose(player).local(player.leftArm).pose());
+            player.leftArm.resetPose();
+            assertEquals(standing, new HumanoidRenderPose(player).local(player.leftArm).pose());
+        }
+    }
+
+    @Test
     void allEightPosesMatchMannequinPartsAndKeepChildHeadScale() {
         var mannequin = new MannequinModel(MannequinModel.createBodyLayer(false).bakeRoot());
         var citizen = new CitizenModel(CitizenModel.createBodyLayer().bakeRoot());

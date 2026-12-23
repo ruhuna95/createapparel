@@ -3,32 +3,59 @@ package com.rexhub.createapparel.client.garment;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.rexhub.createapparel.garment.GarmentSlot;
 import net.minecraft.client.model.HumanoidModel;
-import net.minecraft.client.model.geom.ModelPart;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
 public final class LegEnvelopeGeometry {
+    private final boolean useLegTop;
+    private final boolean seated;
+    private final Matrix4f right;
+    private final Matrix4f left;
+    private final float rightShift, leftShift;
     private final float[][] legs = new float[2][24];
     private final float[] crouchingRearSlopes = {Float.NaN, Float.NaN};
     private final Vector3f[] axes = new Vector3f[2];
     private final Vector3f[] frontNormals = new Vector3f[2];
     private float torsoBottom = Float.NaN;
     private float torsoFront;
+    private float garmentMargin;
 
     public LegEnvelopeGeometry(HumanoidModel<?> player) {
-        Matrix4f inverse = pose(player.body).invert();
-        Matrix4f right = new Matrix4f(inverse).mul(pose(player.rightLeg));
-        Matrix4f left = new Matrix4f(inverse).mul(pose(player.leftLeg));
+        this(player, new HumanoidRenderPose(player));
+    }
+
+    LegEnvelopeGeometry(HumanoidModel<?> player, HumanoidRenderPose pose) {
+        Matrix4f inverse = new Matrix4f(pose.local(player.body).pose());
+        if (Math.abs(inverse.determinant()) < 1e-8F) inverse.identity();
+        else inverse.invert();
+        var rightPose = pose.local(player.rightLeg).pose();
+        var leftPose = pose.local(player.leftLeg).pose();
+        right = new Matrix4f(inverse).mul(rightPose);
+        left = inverse.mul(leftPose);
+        rightShift = hipShift(right, -1.9F);
+        leftShift = hipShift(left, 1.9F);
         sample(legs[0], right);
         sample(legs[1], left);
         axes[0] = direction(right, 0, 1, 0);
         axes[1] = direction(left, 0, 1, 0);
         frontNormals[0] = direction(right, 0, 0, -1);
         frontNormals[1] = direction(left, 0, 0, -1);
-        if (player.crouching && !player.riding) {
+        // Vanilla crouching moves both pivots together; an animation can also lower just the torso.
+        boolean offsetHips = Math.abs(leftPose.m32() - rightPose.m32()) > 1e-4F
+                || Math.abs(leftPose.m31() - rightPose.m31()) > 1e-4F
+                || Math.abs(leftPose.m30() - 1.9F) > 1e-4F || Math.abs(rightPose.m30() + 1.9F) > 1e-4F;
+        boolean raised = Math.min(right.m31(), left.m31()) < 12 - 1e-4F;
+        boolean shiftedTogether = player.crouching ? leftPose.m31() < 12 - 1e-4F
+                : raised || Math.abs(leftPose.m32()) > 1e-4F || Math.abs(leftPose.m31() - 12) > 1e-4F;
+        boolean displacedHips = !player.riding && (offsetHips || shiftedTogether);
+        seated = -axes[0].z > Math.abs(axes[0].y) && -axes[1].z > Math.abs(axes[1].y);
+        useLegTop = displacedHips || seated || hasLateralRotation(right) || hasLateralRotation(left);
+        if (useLegTop) {
+            torsoBottom = 12;
+        } else if (player.crouching && !player.riding) {
             crouchingRearSlopes[0] = rearSlope(right);
             crouchingRearSlopes[1] = rearSlope(left);
-            player.body.visit(new PoseStack(), (pose, path, index, cube) -> {
+            player.body.visit(new PoseStack(), (stack, path, index, cube) -> {
                 float bottom = 24 - cube.maxY;
                 if (!Float.isFinite(torsoBottom) || bottom < torsoBottom) {
                     torsoBottom = bottom;
@@ -40,18 +67,41 @@ public final class LegEnvelopeGeometry {
 
     public LegEnvelopeGeometry(HumanoidModel<?> player, ClientGarmentAssets.ResolvedGarment garment) {
         this(player);
-        Matrix4f inverse = pose(player.body).invert();
+        fitGarment(garment);
+    }
+
+    LegEnvelopeGeometry(LegEnvelopeGeometry source, ClientGarmentAssets.ResolvedGarment garment) {
+        useLegTop = source.useLegTop;
+        seated = source.seated;
+        right = source.right;
+        left = source.left;
+        rightShift = source.rightShift;
+        leftShift = source.leftShift;
+        for (int i = 0; i < 2; i++) {
+            System.arraycopy(source.legs[i], 0, legs[i], 0, legs[i].length);
+            axes[i] = source.axes[i];
+            frontNormals[i] = source.frontNormals[i];
+            crouchingRearSlopes[i] = source.crouchingRearSlopes[i];
+        }
+        torsoBottom = source.torsoBottom;
+        torsoFront = source.torsoFront;
+        fitGarment(garment);
+    }
+
+    private void fitGarment(ClientGarmentAssets.ResolvedGarment garment) {
         for (var part : garment.parts()) {
             if (!part.semanticName().contains("leg")) continue;
             var element = part.model().elements().get(0);
             boolean right = element.from().x() + element.to().x() < 0;
-            Matrix4f matrix = new Matrix4f(inverse).mul(pose(right ? player.rightLeg : player.leftLeg))
+            Matrix4f matrix = new Matrix4f(right ? this.right : left)
                     .translate(right ? 1.9F : -1.9F, -12, 0);
             float[] target = legs[right ? 0 : 1];
             int[] order = {0, 1, 4, 5, 3, 2, 7, 6};
             Vector3f point = new Vector3f();
             for (int i = 0; i < 8; i++) {
                 var corner = FlatGarmentGeometry.rotate(element.corners().get(order[i]), element.rotation());
+                float dx = Math.abs(corner.x() - (right ? -2 : 2));
+                garmentMargin = Math.max(garmentMargin, Math.max(dx, Math.abs(corner.z())) - 2);
                 matrix.transformPosition(point.set(corner.x(), 24 - corner.y(), corner.z()));
                 target[i * 3] = point.x;
                 target[i * 3 + 1] = 24 - point.y;
@@ -61,9 +111,27 @@ public final class LegEnvelopeGeometry {
     }
 
     private static Vector3f direction(Matrix4f matrix, float x, float y, float z) {
-        Vector3f result = matrix.transformDirection(new Vector3f(x, y, z)).normalize();
+        Vector3f result = matrix.transformDirection(new Vector3f(x, y, z));
+        if (result.lengthSquared() < 1e-12F) result.set(x, y, z);
+        else result.normalize();
         result.y = -result.y;
         return result;
+    }
+
+    private static boolean hasLateralRotation(Matrix4f leg) {
+        // HumanoidModel gives each walking leg 0.005 radians of both yaw and roll.
+        float tolerance = .01F * leg.m00();
+        return leg.m01() * leg.m01() + leg.m02() * leg.m02() > tolerance * tolerance;
+    }
+
+    float garmentMargin() { return garmentMargin; }
+    boolean usesLegTop() { return useLegTop; }
+    boolean seated() { return seated; }
+
+    void legPoint(int side, float x, float along, float z, Vector3f result) {
+        // Apparel centers the four-pixel leg at +/-2, while the joint is at +/-1.9.
+        (side == 0 ? right : left).transformPosition(result.set(x + (side == 0 ? -.1F : .1F), along, z));
+        result.y = 24 - result.y;
     }
 
     boolean hasBodyEdges() { return Float.isFinite(torsoBottom); }
@@ -92,9 +160,42 @@ public final class LegEnvelopeGeometry {
         return slot == GarmentSlot.COAT ? 0.075F : slot == GarmentSlot.OUTER ? 0.05F : 0.025F;
     }
 
-    private static Matrix4f pose(ModelPart part) {
-        return new Matrix4f().translation(part.x, part.y, part.z).rotateZYX(part.zRot, part.yRot, part.xRot)
-                .scale(part.xScale, part.yScale, part.zScale);
+    float extensionSlope(int side, int component) {
+        Vector3f axis = axes[side];
+        if (axis.y >= -1e-5F) return Float.POSITIVE_INFINITY;
+        float outward = switch (component) {
+            case 0 -> side == 0 ? -axis.x : axis.x;
+            case 1 -> -axis.z;
+            default -> axis.z;
+        };
+        return Math.max(0, outward / -axis.y);
+    }
+
+    float hipShift(int side) {
+        return side == 0 ? rightShift : leftShift;
+    }
+
+    private static float hipShift(Matrix4f transform, float restX) {
+        float dx = transform.m30() - restX;
+        float dz = transform.m32();
+        return Math.min(1, dx * dx + dz * dz);
+    }
+
+    float sharedForwardSlope(float waistY, float waistZ, float clearance) {
+        float slope = 0;
+        for (int side = 0; side < 2; side++) {
+            Vector3f axis = axes[side];
+            if (axis.z >= 0 || -axis.z <= Math.abs(axis.y)) return 0;
+            float forward = -axis.z - Math.abs(axis.y);
+            float[] box = legs[side];
+            for (int i = 0; i < box.length; i += 3) {
+                float depth = waistY - box[i + 1];
+                if (depth > 0) forward = Math.min(forward, (waistZ - box[i + 2] - clearance) / depth);
+            }
+            if (forward <= 0) return 0;
+            slope = side == 0 ? forward : Math.min(slope, forward);
+        }
+        return -slope;
     }
 
     private static void sample(float[] target, Matrix4f matrix) {

@@ -32,6 +32,9 @@ public final class DualEnvelopeDeformer {
         private final Prepared deformationGeometry;
         private List<Quad> bodyEdgeQuads;
         private Mesh bodyEdgeMesh;
+        private List<Quad> legQuads;
+        private Mesh legMesh;
+        private float legHeight = Float.NaN;
         private float bodyEdgeHeight = Float.NaN;
 
         public Prepared(List<Element> elements, Element reference,
@@ -106,8 +109,37 @@ public final class DualEnvelopeDeformer {
         }
         List<Quad> quadsAtBodyEdge(float height) {
             if (height == bodyEdgeHeight) return bodyEdgeQuads;
+            bodyEdgeQuads = List.copyOf(splitAt(quads, height));
+            bodyEdgeHeight = height;
+            bodyEdgeMesh = new Mesh(deformationGeometry, bodyEdgeQuads);
+            return bodyEdgeQuads;
+        }
+
+        private List<Quad> quadsAtLegTop(float height) {
+            if (height == legHeight) return legQuads;
+            var result = splitAt(splitAt(quads, height), (height + top) * .5F);
+            result = splitAt(result, lerp(height, top, .25F));
+            for (int side = 0; side < 2; side++) {
+                String face = side == 0 ? "front_right" : "front_left";
+                for (int i = 0; i < result.size(); i++) {
+                    var quad = result.get(i);
+                    if (!quad.panel().equals(face) || Math.abs(quad.points().get(1).y() - height) > 1e-5F) continue;
+                    Vec3 a = quad.points().get(1), b = quad.points().get(2);
+                    float back = boundary(2, (top - height) / (top - bottom), false);
+                    result.add(new Quad("leg_top", List.of(a, new Vec3(a.x(), height, back),
+                            new Vec3(b.x(), height, back), b), quad.uv()));
+                    break;
+                }
+            }
+            legHeight = height;
+            legQuads = List.copyOf(result);
+            legMesh = new Mesh(deformationGeometry, legQuads);
+            return legQuads;
+        }
+
+        private static List<Quad> splitAt(List<Quad> input, float height) {
             List<Quad> result = new ArrayList<>();
-            for (Quad quad : quads) {
+            for (Quad quad : input) {
                 List<Vec3> p = quad.points();
                 float lower = p.get(0).y(), upper = p.get(1).y();
                 if (!(lower < height && height < upper)
@@ -123,10 +155,7 @@ public final class DualEnvelopeDeformer {
                 result.add(new Quad(quad.panel(), List.of(left, p.get(1), p.get(2), right),
                         List.of(leftUv, quad.uv().get(1), quad.uv().get(2), rightUv)));
             }
-            bodyEdgeHeight = height;
-            bodyEdgeQuads = List.copyOf(result);
-            bodyEdgeMesh = new Mesh(deformationGeometry, bodyEdgeQuads);
-            return bodyEdgeQuads;
+            return result;
         }
         public Element reference() { return reference; }
         public float top() { return top; }
@@ -158,6 +187,8 @@ public final class DualEnvelopeDeformer {
     }
 
     public static final class Mesh {
+        private float bendHeight = Float.NaN;
+        private Mesh bent;
         private final Vertex[] positions;
         private final int[] indices;
         private final float[] uv;
@@ -228,6 +259,7 @@ public final class DualEnvelopeDeformer {
         private final Prepared geometry;
         private final Prepared drawGeometry;
         private final float[] offsets;
+        private final LegEnvelopeGeometry legs;
         private final float[] lateralLimits = new float[2];
         private SkirtBodyEdgeGeometry bodyEdges;
         private List<Quad> quads;
@@ -240,23 +272,32 @@ public final class DualEnvelopeDeformer {
             this(geometry, legs, clearance, false);
         }
 
-        public Pose(Prepared geometry, LegEnvelopeGeometry legs, float clearance, boolean followCrouchingBodyEdges) {
-            this(geometry, legs, clearance, followCrouchingBodyEdges, 0);
+        public Pose(Prepared geometry, LegEnvelopeGeometry legs, float clearance, boolean followBodyEdges) {
+            this(geometry, legs, clearance, followBodyEdges, 0);
         }
 
-        public Pose(Prepared geometry, LegEnvelopeGeometry legs, float clearance, boolean followCrouchingBodyEdges, int lod) {
+        public Pose(Prepared geometry, LegEnvelopeGeometry legs, float clearance, boolean followBodyEdges, int lod) {
             this.geometry = geometry;
+            this.legs = legs;
             drawGeometry = geometry.lod(lod);
             this.clearance = clearance;
-            bodyEdges = followCrouchingBodyEdges && legs.hasBodyEdges()
+            bodyEdges = followBodyEdges && legs.hasBodyEdges()
                     && legs.torsoBottom() > geometry.bottom && legs.torsoBottom() < geometry.top
                     ? new SkirtBodyEdgeGeometry(geometry, legs, clearance) : null;
-            quads = bodyEdges == null ? drawGeometry.quads : drawGeometry.quadsAtBodyEdge(legs.torsoBottom());
-            mesh = bodyEdges == null ? drawGeometry.mesh : drawGeometry.bodyEdgeMesh;
+            if (bodyEdges != null) {
+                selectBodyMesh();
+                offsets = null;
+                changed = true;
+                return;
+            }
+            quads = drawGeometry.quads;
+            mesh = drawGeometry.mesh;
             offsets = new float[(geometry.bands + 1) * 6];
             float[] bounds = new float[4];
+            float sharedSlope = legs.sharedForwardSlope(geometry.top, geometry.boundary(2, 0, false), clearance);
             boolean moved = false;
             for (int side = 0; side < 2; side++) {
+                float hipShift = legs.hipShift(side);
                 float lateralSlope = legs.lateralSlope(side, geometry.boundary(side, 0, true), geometry.top,
                         geometry.boundary(0, 0, false), geometry.boundary(2, 0, false), clearance);
                 if (legs.extents(side, -Float.MAX_VALUE, Float.MAX_VALUE, bounds)) {
@@ -282,11 +323,15 @@ public final class DualEnvelopeDeformer {
                     offsets[index] = Math.max(lateralSlope * depth,
                             Math.max(0, side == 0 ? minX - bounds[0] + clearance : bounds[1] + clearance - maxX)
                                     * lateralWeight);
+                    if (hipShift > 0) {
+                        offsets[index] = lerp(offsets[index], Math.min(offsets[index], lateralLimits[side]), hipShift);
+                    }
                     offsets[index + 1] = Math.max(0, minZ - bounds[2] + clearance);
                     offsets[index + 2] = Math.max(0, bounds[3] + clearance - maxZ);
                     moved |= offsets[index] > 0 || offsets[index + 1] > 0 || offsets[index + 2] > 0;
                 }
-                float rearSlope = followCrouchingBodyEdges ? legs.crouchingRearSlope(side) : Float.NaN;
+                float rearSlope = followBodyEdges ? legs.crouchingRearSlope(side) : Float.NaN;
+                if (!Float.isFinite(rearSlope) && sharedSlope < 0) rearSlope = sharedSlope;
                 if (Float.isFinite(rearSlope)) {
                     for (int row = 1; row <= geometry.bands; row++) {
                         offsets[row * 6 + side * 3 + 2] = rearSlope * (geometry.top - geometry.height(row));
@@ -296,17 +341,30 @@ public final class DualEnvelopeDeformer {
             }
             straighten();
             changed = moved;
-            if (bodyEdges != null) changed = true;
         }
 
         private void straighten() {
             for (int direction = 0; direction < 6; direction++) {
+                int side = direction / 3;
+                float shift = legs.hipShift(side);
+                float height = geometry.top - geometry.bottom;
+                float growth = legs.extensionSlope(side, direction % 3) * height;
+                float hipDepth = Math.max(0, geometry.top - 12);
                 float extent = direction % 3 == 2 ? Float.NEGATIVE_INFINITY : 0;
+                float translation = 0;
                 for (int row = 1; row <= geometry.bands; row++) {
-                    extent = Math.max(extent, offsets[row * 6 + direction] / geometry.ring(row));
+                    float t = geometry.ring(row);
+                    float offset = offsets[row * 6 + direction];
+                    extent = Math.max(extent, offset / t);
+                    translation = Math.max(translation, offset - growth * t);
                 }
+                // A displaced hip adds clearance once. Only the leg's tilt grows with distance.
                 for (int row = 1; row <= geometry.bands; row++) {
-                    offsets[row * 6 + direction] = extent * geometry.ring(row);
+                    float t = geometry.ring(row);
+                    float straight = extent * t;
+                    float blend = hipDepth > 0 ? Math.min(1, t * height / hipDepth) : 1;
+                    float projected = translation * blend + growth * t;
+                    offsets[row * 6 + direction] = lerp(straight, Math.min(straight, projected), shift);
                 }
             }
         }
@@ -314,9 +372,30 @@ public final class DualEnvelopeDeformer {
         public Prepared geometry() { return geometry; }
         public List<Quad> quads() { return quads; }
         public Mesh mesh() { return mesh; }
+
+        public Mesh meshAtBend(float joint) {
+            if (mesh.bendHeight != joint) {
+                mesh.bent = new Mesh(geometry, Prepared.splitAt(quads, joint));
+                mesh.bendHeight = joint;
+            }
+            return mesh.bent;
+        }
+
         public boolean usesBodyEdges() { return bodyEdges != null; }
+        boolean usesLegTop() { return bodyEdges != null && bodyEdges.legs().usesLegTop(); }
+        boolean seated() { return bodyEdges != null && bodyEdges.legs().seated(); }
         float bodyEdgeHeight() { return bodyEdges == null ? Float.NaN : bodyEdges.legs().torsoBottom(); }
         public boolean changed() { return changed; }
+
+        private void selectBodyMesh() {
+            if (bodyEdges.legs().usesLegTop()) {
+                quads = drawGeometry.quadsAtLegTop(bodyEdgeHeight());
+                mesh = drawGeometry.legMesh;
+            } else {
+                quads = drawGeometry.quadsAtBodyEdge(bodyEdgeHeight());
+                mesh = drawGeometry.bodyEdgeMesh;
+            }
+        }
 
         public void enclose(Pose inner, float clearance) {
             limitLateral = false;
@@ -324,11 +403,11 @@ public final class DualEnvelopeDeformer {
                     && inner.bodyEdges.legs().torsoBottom() < geometry.top) {
                 bodyEdges = new SkirtBodyEdgeGeometry(geometry, inner.bodyEdges.legs(), Math.max(this.clearance, clearance),
                         inner.bodyEdges, clearance);
-                quads = drawGeometry.quadsAtBodyEdge(inner.bodyEdges.legs().torsoBottom());
-                mesh = drawGeometry.bodyEdgeMesh;
+                selectBodyMesh();
                 changed = true;
                 return;
             }
+            if (bodyEdges != null) return;
             Vector3f point = new Vector3f();
             for (int row = 1; row <= geometry.bands; row++) {
                 float t = geometry.ring(row);
@@ -366,8 +445,12 @@ public final class DualEnvelopeDeformer {
         }
 
         public void positions(float[] result, Vector3f scratch) {
-            for (int i = 0; i < mesh.positions.length; i++) {
-                shift(mesh.positions[i], scratch);
+            positions(mesh, result, scratch);
+        }
+
+        public void positions(Mesh source, float[] result, Vector3f scratch) {
+            for (int i = 0; i < source.positions.length; i++) {
+                shift(source.positions[i], scratch);
                 result[i * 3] = scratch.x; result[i * 3 + 1] = scratch.y; result[i * 3 + 2] = scratch.z;
             }
         }

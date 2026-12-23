@@ -25,7 +25,7 @@ public final class GarmentHemGeometry {
     static Slope dualSlope(DualEnvelopeDeformer.Pose pose) {
         Slope rest = slope(pose.geometry().reference());
         return new Slope(rest.min(), rest.max(), rest.west(), rest.east(), rest.north(), rest.south(),
-                pose.geometry().top() - pose.geometry().bottom(), 0, pose);
+                pose.geometry().top() - pose.geometry().bottom(), 0, pose, null);
     }
 
     public static Optional<Slope> skirtSlope(ResolvedGarment garment) {
@@ -99,6 +99,8 @@ public final class GarmentHemGeometry {
         private final float hem;
         private final List<Element> source;
         private final List<Quad> quads;
+        private float bendHeight = Float.NaN;
+        private List<Quad> bendQuads;
         private final Map<Float, List<Quad>> skirtQuads = new LinkedHashMap<>();
         private final Map<EnvelopeKey, List<Quad>> dualQuads = new LinkedHashMap<>();
         private final Map<Float, DualEnvelopeDeformer.Prepared> bottomEnvelopes = new LinkedHashMap<>();
@@ -138,11 +140,24 @@ public final class GarmentHemGeometry {
             return quads;
         }
 
+        public List<Quad> bendQuads(float joint) {
+            if (joint != bendHeight) {
+                bendQuads = prepareQuads(source, joint);
+                bendHeight = joint;
+            }
+            return bendQuads;
+        }
+
         public List<Quad> quads(Slope slope) {
+            return quads(slope, Float.NaN);
+        }
+
+        public List<Quad> quads(Slope slope, float joint) {
             float cut = Math.max(hem + HEM_HEIGHT, slope.min().y());
             if (slope.envelope() != null) {
-                var geometry = slope.envelope().geometry();
-                var key = new EnvelopeKey(geometry, slope.envelope().bodyEdgeHeight());
+                var surface = slope.surface();
+                var geometry = surface.geometry();
+                var key = new EnvelopeKey(geometry, surface.bodyEdgeHeight(), surface.seated(), joint);
                 if (!dualQuads.containsKey(key) && dualQuads.size() >= 8) {
                     dualQuads.remove(dualQuads.keySet().iterator().next());
                 }
@@ -151,8 +166,13 @@ public final class GarmentHemGeometry {
                     List<Quad> result = new ArrayList<>();
                     Slope identity = new Slope(new Vec3(-1, 0, -1), new Vec3(1, 0, 1), 0, 0, 0, 0);
                     List<Element> divided = split(source, identity, height);
+                    if (Float.isFinite(joint)) divided = split(divided, identity, joint);
                     if (key.bodyEdgeHeight() < height && key.bodyEdgeHeight() > hem) {
                         divided = split(divided, identity, key.bodyEdgeHeight());
+                    }
+                    if (key.seated()) {
+                        float turn = (geometry.top() + key.bodyEdgeHeight()) * .5F;
+                        if (turn < height && turn > hem) divided = split(divided, identity, turn);
                     }
                     for (float plane : geometry.sectionHeights()) {
                         if (plane < height && plane > hem) divided = split(divided, identity, plane);
@@ -200,7 +220,7 @@ public final class GarmentHemGeometry {
             return supportsHemConform(semantic, slot) && hem < slope.min().y();
         }
 
-        private record EnvelopeKey(DualEnvelopeDeformer.Prepared geometry, float bodyEdgeHeight) {
+        private record EnvelopeKey(DualEnvelopeDeformer.Prepared geometry, float bodyEdgeHeight, boolean seated, float joint) {
         }
     }
 
@@ -309,32 +329,54 @@ public final class GarmentHemGeometry {
     }
 
     public record Slope(Vec3 min, Vec3 max, float west, float east, float north, float south,
-                        float height, float clearance, DualEnvelopeDeformer.Pose envelope) {
+                        float height, float clearance, DualEnvelopeDeformer.Pose envelope,
+                        DualEnvelopeDeformer.Pose coat) {
         public Slope(Vec3 min, Vec3 max, float west, float east, float north, float south) {
-            this(min, max, west, east, north, south, 1, 0, null);
+            this(min, max, west, east, north, south, 1, 0, null, null);
+        }
+
+        Slope underCoat(DualEnvelopeDeformer.Pose cover) {
+            return new Slope(min, max, west, east, north, south, height, clearance, envelope, cover);
+        }
+
+        private DualEnvelopeDeformer.Pose surface() {
+            return coat != null ? coat : envelope;
         }
 
         public Slope forSlot(GarmentSlot slot) {
             return new Slope(min, max, west, east, north, south, height,
-                    LegEnvelopeGeometry.layerClearance(slot), envelope);
+                    LegEnvelopeGeometry.layerClearance(slot), envelope, coat);
         }
 
         Vec3 shift(Vec3 point, float depth) {
             Vector3f result = new Vector3f();
             shift(point, depth, result);
-            return depth == 0 ? point : new Vec3(result.x, result.y, result.z);
+            return depth == 0 && coat == null ? point : new Vec3(result.x, result.y, result.z);
         }
 
         public void shift(Vec3 point, float depth, Vector3f result) {
-            if (depth == 0) {
-                result.set(point.x(), point.y(), point.z());
+            var surface = surface();
+            float px = point.x();
+            if (coat != null) {
+                var g = coat.geometry();
+                float gap = LegEnvelopeGeometry.layerClearance(GarmentSlot.COAT)
+                        - LegEnvelopeGeometry.layerClearance(GarmentSlot.OUTER);
+                px = Math.max(g.boundary(0, 0, true) + gap, Math.min(g.boundary(1, 0, true) - gap, px));
+            }
+            if (depth == 0 || (surface != null && surface.usesLegTop() && !surface.seated()
+                    && point.y() >= surface.bodyEdgeHeight() - LegEnvelopeGeometry.layerClearance(GarmentSlot.TOP))) {
+                result.set(px, point.y(), point.z());
                 return;
             }
-            float x = (point.x() - min.x()) / (max.x() - min.x());
+            float x = (px - min.x()) / (max.x() - min.x());
             float z = (point.z() - min.z()) / (max.z() - min.z());
             float s = Math.max(0, Math.min(1, x));
             float t = Math.max(0, Math.min(1, z));
-            if (envelope != null) {
+            if (surface != null) {
+                if (surface.usesLegTop() || coat != null) {
+                    followWaist(surface, px, point.y(), point.z(), s, t, result);
+                    return;
+                }
                 if (envelope.geometry().segmented()) {
                     shiftSegmented(point, depth, s, t, result);
                     return;
@@ -361,6 +403,38 @@ public final class GarmentHemGeometry {
             result.set(point.x() + lerp(west, east, x) * depth + normalX * gap,
                     point.y() + normalY * gap,
                     point.z() + lerp(north, south, z) * depth + normalZ * gap);
+        }
+
+        private void followWaist(DualEnvelopeDeformer.Pose surface, float px, float y, float pz,
+                                 float x, float z, Vector3f result) {
+            var g = surface.geometry();
+            float inset = 0;
+            if (surface.usesLegTop()) {
+                float seam = surface.bodyEdgeHeight();
+                float turn = (g.top() + seam) * .5F;
+                float start = surface.seated() ? turn : seam;
+                // The upper half maps to the rigid waist. The lower half turns towards the leg.
+                if (y < start) {
+                    float fraction = Math.min(1, (start - y) / (g.top() - seam));
+                    y = lerp(turn, seam, fraction);
+                    inset = (LegEnvelopeGeometry.layerClearance(GarmentSlot.COAT) - clearance) * Math.min(1, 2 * fraction);
+                }
+            }
+            boolean insideFold = surface.usesBodyEdges() && coat != null;
+            if (insideFold) {
+                x = (px - g.boundary(0, 0, true)) / (g.boundary(1, 0, true) - g.boundary(0, 0, true));
+                z = (pz - g.boundary(0, 0, false)) / (g.boundary(2, 0, false) - g.boundary(0, 0, false));
+            }
+            float ring = Math.max(0, Math.min(1, (g.top() - y) / (g.top() - g.bottom())));
+            float sampleX = lerp(g.boundary(0, ring, true), g.boundary(1, ring, true), x);
+            float sampleZ = lerp(g.boundary(0, ring, false), g.boundary(2, ring, false), z);
+            surface.shift(sampleX, y, sampleZ, result);
+            if (insideFold) {
+                result.add((1 - 2 * x) * inset, 0, (1 - 2 * z) * inset);
+                return;
+            }
+            result.add(px - lerp(g.boundary(0, 0, true), g.boundary(1, 0, true), x), 0,
+                    pz - lerp(g.boundary(0, 0, false), g.boundary(2, 0, false), z));
         }
 
         private void shiftSegmented(Vec3 point, float depth, float x, float z, Vector3f result) {

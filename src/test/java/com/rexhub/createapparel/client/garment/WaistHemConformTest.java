@@ -42,6 +42,138 @@ class WaistHemConformTest {
     }
 
     @Test
+    void ordinaryHemsFollowBothStridesAndStayOnTheRigidWaistWhenHipsTranslate() throws Exception {
+        var player = DualEnvelopeDeformerTest.player();
+        var skirt = DualEnvelopeDeformerTest.part("a_line_skirt/torso");
+        var bottom = new ResolvedGarment(null, null, List.of(new ResolvedPart("torso", skirt, null)));
+        var denim = pants("denim_pants");
+        var rest = frame(bottom, player).skirtSlope().orElseThrow();
+        for (boolean translated : new boolean[]{false, true}) {
+            for (int stride : new int[]{-1, 1}) {
+                player.rightLeg.setRotation(.7F * stride, .005F, .005F);
+                player.leftLeg.setRotation(-.7F * stride, -.005F, -.005F);
+                player.rightLeg.z = translated ? 2 * stride : 0;
+                player.leftLeg.z = translated ? -2 * stride : 0;
+                var walking = frame(bottom, player);
+                var slope = walking.skirtSlope().orElseThrow();
+                assertSame(walking.envelope(skirt).orElseThrow(), slope.envelope());
+                assertEquals(translated, slope.envelope().usesBodyEdges());
+                assertTrue(frame(denim, player).skirtSlope().isPresent());
+                for (var slot : List.of(GarmentSlot.TOP, GarmentSlot.OUTER)) {
+                    var name = slot == GarmentSlot.TOP ? "t_shirt/torso" : "denim_jacket/torso";
+                    var hem = DualEnvelopeDeformerTest.part(name).hemGeometry();
+                    assertTrue(hem.applies("torso", slot, slope));
+                    boolean moved = false;
+                    for (var quad : hem.quads(slope)) for (int i = 0; i < 4; i++) {
+                        var point = quad.points().get(i);
+                        float depth = quad.depths().get(i);
+                        var current = slope.forSlot(slot).shift(point, depth);
+                        if (depth == 0 || translated) assertEquals(point, current);
+                        if (!translated && point.y() == hem.hem()) {
+                            var standing = rest.forSlot(slot).shift(point, depth);
+                            moved |= Math.abs(current.z() - standing.z()) > .05F;
+                        }
+                    }
+                    if (!translated) assertTrue(moved, name + " stride=" + stride);
+                }
+            }
+        }
+        player.leftLeg.resetPose();
+        player.rightLeg.resetPose();
+        assertFalse(frame(bottom, player).skirtSlope().orElseThrow().envelope().changed());
+    }
+
+    @Test
+    void ordinaryHemsFollowTheFoldedSkirtWhenTwistingAndSitting() throws Exception {
+        var player = DualEnvelopeDeformerTest.player();
+        var skirt = DualEnvelopeDeformerTest.part("a_line_skirt/torso");
+        var bottom = new ResolvedGarment(null, null, List.of(new ResolvedPart("torso", skirt, null)));
+        player.body.yRot = .55F;
+        var twisted = frame(bottom, player);
+        assertSame(twisted.envelope(skirt).orElseThrow(), twisted.skirtSlope().orElseThrow().envelope());
+        player.body.yRot = 0;
+        player.riding = true;
+        player.leftLeg.setRotation(-1.4137167F, -.31415927F, -.07853982F);
+        player.rightLeg.setRotation(-1.4137167F, .31415927F, .07853982F);
+        var seated = frame(bottom, player);
+        var envelope = seated.envelope(skirt).orElseThrow();
+        assertTrue(envelope.usesBodyEdges());
+        var slope = seated.skirtSlope().orElseThrow();
+        assertSame(envelope, slope.envelope());
+        var rear = new Vec3(-4.005F, 12, 2.25F);
+        for (var slot : List.of(GarmentSlot.TOP, GarmentSlot.OUTER)) {
+            var moved = slope.forSlot(slot).shift(rear, 2);
+            assertTrue(moved.y() < rear.y(), slot + " hem did not follow the seated fold");
+            assertEquals(rear, slope.forSlot(slot).shift(rear, 0));
+        }
+        assertTrue(frame(pants("denim_pants"), player).skirtSlope().isPresent());
+        player.riding = false;
+        player.leftLeg.resetPose();
+        player.rightLeg.resetPose();
+        assertTrue(frame(bottom, player).skirtSlope().isPresent());
+    }
+
+    private static ResolvedGarment torso(GarmentPartModel part) {
+        return new ResolvedGarment(null, null, List.of(new ResolvedPart("torso", part, null)));
+    }
+
+    @Test
+    void coatAndJacketDecorationShareWaistDisplacementAcrossLayers() throws Exception {
+        var skirt = torso(DualEnvelopeDeformerTest.part("a_line_skirt/torso"));
+        var denim = pants("denim_pants");
+        var shirt = DualEnvelopeDeformerTest.part("t_shirt/torso");
+        var jacket = DualEnvelopeDeformerTest.part("denim_jacket/torso");
+        var suit = DualEnvelopeDeformerTest.part("jacket/torso");
+        var hoodie = DualEnvelopeDeformerTest.part("hoodie_outer/torso_zipup");
+        for (String family : List.of("chesterfield", "trench", "pea", "duffle")) {
+            var coat = DualEnvelopeDeformerTest.part("coat/" + family + "/torso");
+            for (var bottom : List.of(skirt, denim)) {
+                var model = DualEnvelopeDeformerTest.player();
+                var clothes = java.util.Map.of(GarmentSlot.BOTTOM, bottom, GarmentSlot.TOP, torso(shirt),
+                        GarmentSlot.OUTER, torso(jacket), GarmentSlot.COAT, torso(coat));
+                for (int stride : new int[]{0, 1, -1}) {
+                    model.rightLeg.xRot = stride * .75F;
+                    model.leftLeg.xRot = -model.rightLeg.xRot;
+                    var frame = new ApparelRenderFrame(slot -> Optional.ofNullable(clothes.get(slot)), model);
+                    var slope = frame.skirtSlope().orElseThrow();
+                    var cover = frame.envelope(coat).orElseThrow();
+                    assertSame(cover, slope.coat());
+                    var g = cover.geometry();
+                    for (var part : List.of(shirt, jacket, hoodie, suit)) {
+                        var slot = part == shirt ? GarmentSlot.TOP : GarmentSlot.OUTER;
+                        for (var shell : part.elements()) {
+                            for (var p : shell.corners()) {
+                                if (p.y() > 14) continue;
+                                int side = p.x() > 0 ? 1 : 0, face = p.z() > 0 ? 2 : 0;
+                                var edge = new Vector3f();
+                                float t = (g.top() - p.y()) / (g.top() - g.bottom());
+                                cover.shift(g.boundary(side, t, true), p.y(), g.boundary(face, t, false), edge);
+                                var actual = slope.forSlot(slot).shift(p, 14 - p.y());
+                                assertEquals(edge.y, actual.y(), 1e-5F);
+                                assertTrue(Math.abs(actual.x()) < Math.abs(edge.x), part.id().toString());
+                                assertTrue(Math.abs(actual.z()) < Math.abs(edge.z), part.id().toString());
+                            }
+                        }
+                    }
+                }
+                model.body.yRot = .55F;
+                model.leftLeg.z = -1.5F;
+                var twisted = new ApparelRenderFrame(slot -> Optional.ofNullable(clothes.get(slot)), model);
+                var slope = twisted.skirtSlope().orElseThrow().forSlot(GarmentSlot.OUTER);
+                assertTrue(slope.coat().usesLegTop());
+                for (var quad : jacket.hemGeometry().quads(slope)) for (int i = 0; i < 4; i++) {
+                    var point = quad.points().get(i);
+                    var fixed = slope.shift(point, 0);
+                    assertEquals(point.y(), fixed.y());
+                    assertEquals(point.z(), fixed.z());
+                    assertEquals(point.x(), fixed.x(), .005F);
+                    assertEquals(fixed, slope.shift(point, quad.depths().get(i)));
+                }
+            }
+        }
+    }
+
+    @Test
     void everyOrdinaryTopHasCommonWaistSeparationFromDenimAndSlacks() throws Exception {
         var tops = new LinkedHashMap<ResourceLocation, GarmentPartModel>();
         try (var files = Files.list(Path.of("src/main/resources/data/createapparel/garments"))) {

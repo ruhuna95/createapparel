@@ -119,7 +119,10 @@ class ShortsHemConformTest {
             player.leftLeg.xRot = pose < 2 ? -player.rightLeg.xRot : -.8F;
             var slope = frame(shorts, player).skirtSlope().orElseThrow().forSlot(GarmentSlot.OUTER);
             assertSame(geometry, slope.envelope().geometry());
-            assertSame(quads, upper.hemGeometry().quads(slope));
+            var posedQuads = upper.hemGeometry().quads(slope);
+            if (slope.envelope().usesBodyEdges()) assertNotSame(quads, posedQuads);
+            else assertSame(quads, posedQuads);
+            assertSame(posedQuads, upper.hemGeometry().quads(frame(shorts, player).skirtSlope().orElseThrow()));
             var moved = new Vector3f();
             slope.shift(point, 14.004F - point.y(), moved);
             assertTrue(Float.isFinite(moved.x) && Float.isFinite(moved.y) && Float.isFinite(moved.z));
