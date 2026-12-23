@@ -1,4 +1,8 @@
 sourceSets {
+    taCZClient {
+        java.setSrcDirs([])
+        resources.setSrcDirs([])
+    }
     gaugeTest {
         java.setSrcDirs(['src/test/gauge/java'])
         resources.setSrcDirs(['src/test/gauge/resources'])
@@ -51,11 +55,60 @@ if (providers.gradleProperty('gaugeTrash').getOrElse('false').toBoolean()) {
     }
 }
 
+def animatorMod = 'local.pose:player-animation-lib-forge:1.0.2-rc1+1.20'
+def taczMod = 'local.pose:tacz-forge-1.20.1:1.2.0-hotfix2'
+def poseDirs = [file('run/gauge-tests/dependencies'), file('build/pose-mods')]
+def poseMods = [animatorMod, taczMod,
+                'local.pose:cloth-config:11.1.165-forge',
+                'local.pose:bendy-lib-forge:4.0.0',
+                'local.pose:bettercombat-forge:1.9.0+1.20.1',
+                'local.pose:combatroll-forge:1.3.3+1.20.1',
+                'local.pose:emotecraft-for-MC1.20.1:2.2.7-b.build.50-forge']
+// Keep vanilla movement in the automated pose comparisons.
+def taCZClientMods = poseMods + ['local.pose:cpa:5.9.10-forge+1.20.1']
+def missingPoseMods = taCZClientMods.collect { coordinate ->
+    coordinate.split(':').drop(1).join('-') + '.jar'
+}.findAll { name -> !poseDirs.any { dir -> new File(dir, name).isFile() } }
+repositories {
+    exclusiveContent {
+        forRepository { flatDir { name = 'LocalPoseMods'; dirs poseDirs } }
+        filter {
+            // ForgeGradle resolves the mapped versions from its own repository.
+            taCZClientMods.each { coordinate -> includeVersion(*coordinate.split(':')) }
+        }
+    }
+}
+dependencies {
+    if (missingPoseMods.empty) {
+        taCZClientMods.each { coordinate -> taCZClientRuntimeOnly fg.deobf(coordinate) }
+    }
+    if (providers.gradleProperty('gaugePoseMods').getOrElse('') == 'all') {
+        poseMods.each { coordinate -> gaugeTestRuntimeOnly fg.deobf(coordinate) }
+    } else if (providers.gradleProperty('gaugePoseMods').isPresent()) {
+        gaugeTestRuntimeOnly fg.deobf(animatorMod)
+        if (providers.gradleProperty('gaugePoseMods').get() == 'tacz') {
+            gaugeTestRuntimeOnly fg.deobf(taczMod)
+        }
+    }
+}
+tasks.matching { it.name == 'runTaCZClient' }.configureEach {
+    doFirst {
+        if (!missingPoseMods.empty) {
+            throw new GradleException("Place $missingPoseMods in run/gauge-tests/dependencies/")
+        }
+    }
+}
+
 def gaugeTestRunId = providers.gradleProperty('gaugeTestRunId').getOrElse("${System.currentTimeMillis()}")
 if (!(gaugeTestRunId ==~ /[A-Za-z0-9_-]+/)) throw new GradleException('Invalid gaugeTestRunId')
 def gaugeTestServerDirectory = file("run/gauge-tests/server-${gaugeTestRunId}")
 def gaugeTestClientDirectory = file('run/gauge-tests/client')
 minecraft.runs {
+    taCZClient {
+        parent minecraft.runs.client
+        workingDirectory project.file('run/client1')
+        source sourceSets.taCZClient
+    }
     gaugeTestServer {
         parent minecraft.runs.gameTestServer
         workingDirectory gaugeTestServerDirectory

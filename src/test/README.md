@@ -524,6 +524,26 @@ Destroy導入時も共通銀Tagが空なら鏡は自動Fallbackとなる。以�
 .\gradlew.bat runGaugeTestClient -PjeiEnabled=false -PgaugeRenderClient=true --offline
 ```
 
+`-PgaugeRenderClient=true`では、RemotePlayerをボート・馬・トロッコに乗せてPlayerRendererを実行する。5衣装の正面・側面・背面を`build/envelope-images/entity.minecraft.*.png`に出力し、乗降前後の画素一致とチェストプレート表示切替も検査する。実際にワールド内で運転する試験とは別のオフスクリーン描画である。歩行・ダッシュ・スニーク・ジャンプ・落下・水泳・匍匐・飛行・弓・クロスボウ・盾・攻撃はテスト用の状態を設定した`player-*.png`を目視比較する。
+
+任意の互換試験では`run/gauge-tests/dependencies/`（従来の`build/pose-mods/`も可）にForge版`player-animation-lib-forge-1.0.2-rc1+1.20.jar`を用意して同じGradleコマンドに`-PgaugePoseMods=playeranimator`を追加する。さらに`tacz-forge-1.20.1-1.2.0-hotfix2.jar`を置き`-PgaugePoseMods=tacz`を指定すると、TaCZのアニメーションを直接再生して`build/envelope-images/tacz-*.png`に保存する。スカート単体の輪郭は`tacz-aim-1-{0,90,180}.png`、脚を上げたときの前面は`tacz-run-1-0.png`で確認する。これらの依存は指定した試験に限定される。結果は`PLAYER_POSE_PASSED`の導入フラグと`CITIZEN_RENDER_CLIENT_PASSED`で確認する。
+
+手動のTaCZ検証には上記2つに加えて次のForge版JARを`run/gauge-tests/dependencies/`へ置く。
+
+| MOD | JAR |
+| --- | --- |
+| [Better Combat](https://modrinth.com/mod/better-combat/version/rnhiaw3t) | `bettercombat-forge-1.9.0+1.20.1.jar` |
+| [Combat Roll](https://modrinth.com/mod/combat-roll/version/532t65Zz) | `combatroll-forge-1.3.3+1.20.1.jar` |
+| [Emotecraft](https://modrinth.com/plugin/emotecraft/version/2f5mEUPY) | `emotecraft-for-MC1.20.1-2.2.7-b.build.50-forge.jar` |
+| [Cloth Config](https://modrinth.com/mod/cloth-config/version/XDxq18VI) | `cloth-config-11.1.165-forge.jar` |
+| [bendy-lib](https://modrinth.com/mod/bendy-lib/version/df4Yfl6J) | `bendy-lib-forge-4.0.0.jar` |
+
+さらに手動検証用の[Custom Player Animations 5.9.10](https://modrinth.com/mod/cpa/version/5DhsE7rU)（`cpa-5.9.10-forge+1.20.1.jar`）を同じフォルダーへ置く。前提のplayerAnimatorとCloth Configは上記のものを共用する。通常動作を置き換えるCPAは`runTaCZClient`だけで読み込む。
+
+プロジェクト直下で`.\src\test\runTaCZClient.bat` または `.\gradlew.bat runTaCZClient` を実行する。通常の開発ワールド（`run/client1`）を使うため、同じディレクトリを使用する`runClient`と同時に起動しない。バッチは引数をGradleに渡す。キャッシュ済みなら`--offline`を指定できる。自動テストのワールドやテストコードは読み込まない。
+
+CPAを除く7つのJARを用意して`.\gradlew.bat -PjeiEnabled=false -PgaugeRenderClient=true -PgaugePoseMods=all runGaugeTestClient`を実行すると、TaCZの試験に加え、playerAnimatorの曲げ入力をbendy-libの胴・両腕・両脚の実頂点と照合し、停止時の画像復帰を確認する。Better Combat・Combat Roll・Emotecraftの同梱クリップもplayerAnimatorで直接再生する。`APPAREL_BEND_PASSED`、`APPAREL_MOD_CLIPS_PASSED`、`build/envelope-images/bend-*.png`で確認する。実際のキー入力や通信は対象外。
+
 最後のClient QAは新規の専用平坦Worldで実行する。Player用Humanoidの衣服・Body／下着、Citizenの成人／子ども・4 Profile・全身Pose・7衣服、全Mannequin型、LOD0～3、Vanilla culling、接近／離脱、複数鏡の独立LOD、Resource ReloadのGeometry更新・旧NativeImage解放、Chunk離脱時のRenderer cache除去と再ロードを検証する。通常GUI QAではWardrobe／Mannequin／Citizenのプレビューとコピーも検証する。成功markerはCITIZEN_RENDER_CLIENT_PASSEDとCITIZEN_GAUGE_CLIENT_PASSEDで区別する。FPS採取は行わない。
 
 変更前後を直接比較する場合は同じマシン・Resource・テストコードで、変更前に `-PgaugeRenderReference=record`、変更後に `-PgaugeRenderReference=compare` を指定する。build/citizen-render-reference.propertiesにシーンごとのRGBAと頂点属性・要求RenderTypeのSHA-256を保存する。生成Textureの数値IDとJVM固有のShader supplier Lambda識別子だけは正規化し、色・UV・法線・光源・overlay・頂点順は正規化しない。基準が無ければcompareは失敗し、比較漏れも失敗する。off（既定）でも描画の空出力・LOD輪郭・Texture再生成・寿命検証は行うが、変更前との一致とは報告しない。画像QAの全シーンが完了する前の失敗では基準を保存しない。

@@ -65,6 +65,7 @@ final class EnvelopeRenderClientChecks {
                     }
                 }
             }
+            PlayerPoseRenderChecks.run(target, output);
             checkEntities(target);
             checkCurrentAnimation(target);
             checkTranslucentSupport(target);
@@ -214,8 +215,16 @@ final class EnvelopeRenderClientChecks {
     static ApparelLoadout outfit(int scenario) {
         var loadout = new ApparelLoadout();
         var names = switch (scenario) {
+            case 14 -> List.of("a_line_skirt_knee", "t_shirt", "suit_jacket", "chesterfield_coat");
+            case 15 -> List.of("denim_pants", "t_shirt", "blazer_jacket", "chesterfield_coat");
+            case 10 -> List.of("a_line_skirt_knee", "t_shirt", "denim_jacket", "chesterfield_coat");
+            case 11 -> List.of("denim_pants", "t_shirt", "denim_jacket", "chesterfield_coat");
+            case 12 -> List.of("a_line_skirt_knee", "t_shirt", "denim_jacket");
+            case 13 -> List.of("a_line_skirt_knee", "t_shirt", "chesterfield_coat");
+            case 8 -> List.of("denim_pants", "shirt_longsleeves", "denim_jacket", "beret");
+            case 7 -> List.of("denim_pants", "knee_high_boots", "shirt_longsleeves");
             case 0 -> List.of("a_line_dress_knee");
-            case 1 -> List.of("a_line_skirt_knee", "t_shirt");
+            case 1, 9 -> List.of("a_line_skirt_knee", "t_shirt");
             case 2 -> List.of("chesterfield_coat");
             case 3 -> List.of("beret", "a_line_dress_knee");
             case 4 -> List.of("backpack", "a_line_dress_knee");
@@ -227,6 +236,18 @@ final class EnvelopeRenderClientChecks {
             var definition = GarmentDefinitionManager.get(id).orElseThrow();
             var stack = new ItemStack(Objects.requireNonNull(ForgeRegistries.ITEMS.getValue(id)));
             var data = GarmentData.defaultFor(definition);
+            if (scenario >= 10 && scenario <= 15) {
+                var color = switch (name) {
+                    case "denim_jacket", "suit_jacket", "blazer_jacket" -> FabricColor.RED;
+                    case "chesterfield_coat" -> FabricColor.BLUE;
+                    case "t_shirt" -> FabricColor.YELLOW;
+                    default -> FabricColor.GREEN;
+                };
+                data = new GarmentData(data.material(), data.design(), color, data.secondaryColor(), data.accentColor());
+            }
+            if (scenario == 9 && name.equals("a_line_skirt_knee")) {
+                data = new GarmentData(data.material(), data.design(), FabricColor.RED, data.secondaryColor(), data.accentColor());
+            }
             if (scenario == 6) {
                 String design = definition.designs().stream().sorted().reduce((a, b) -> b).orElseThrow();
                 data = new GarmentData(data.material(), design, FabricColor.values()[5], data.secondaryColor(), data.accentColor());
