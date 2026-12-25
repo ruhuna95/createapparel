@@ -44,7 +44,13 @@ public final class CitizenShopping {
     public boolean paid() { return step == Step.DELIVERY; }
     public boolean busy() { return step != Step.IDLE && step != Step.SAVING; }
     public boolean idle() { return step == Step.IDLE; }
-    public void income() { if (step == Step.SAVING) { elapsed++; nextCheck = 0; } }
+    public void income() {
+        if (step != Step.SAVING) return;
+        elapsed++;
+        nextCheck = 0;
+        int limit = ModConfigs.SERVER.economy.savingDays.get();
+        if (elapsed > limit || elapsed == limit && !displayLoaded()) finish(false, "saving expired");
+    }
     public String status() {
         return "stage=" + step + " wants=" + goods + " target=" + goal + " " + Currency.current().unit()
                 + " days=" + elapsed + " " + delivery.status() + " failure=" + reason;
@@ -166,26 +172,31 @@ public final class CitizenShopping {
         return false;
     }
 
-    @Nullable
-    Vec3 approach(Vec3 point, boolean pickup) {
+    boolean canApproach(BlockPos feet, BlockPos pos, Vec3 target, boolean allowTargetBlock) {
         var level = level();
+        if (!Offer.loaded(level, feet) || !Offer.loaded(level, pos)) return false;
+        var candidate = Vec3.atBottomCenterOf(feet);
+        if (!level.getBlockState(feet.below()).isFaceSturdy(level, feet.below(), Direction.UP)
+                || !level.noCollision(citizen, citizen.getBoundingBox().move(candidate.subtract(citizen.position())))) return false;
+        var hit = level.clip(new ClipContext(candidate.add(0, citizen.getEyeHeight(), 0), target,
+                ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, citizen));
+        return hit.getType() == HitResult.Type.MISS || allowTargetBlock && hit.getBlockPos().equals(pos);
+    }
+
+    @Nullable
+    private Vec3 approach(Vec3 point) {
         var pos = BlockPos.containing(point);
-        if (!Offer.loaded(level, pos)) return null;
+        if (!Offer.loaded(level(), pos)) return null;
+        var center = Vec3.atCenterOf(pos);
         Vec3 best = null;
         double distance = Double.MAX_VALUE;
         for (Direction side : Direction.Plane.HORIZONTAL) {
             var adjacent = pos.relative(side);
-            if (!Offer.loaded(level, adjacent)) continue;
             for (int dy = 0; dy >= -1; dy--) {
                 var feet = adjacent.offset(0, dy, 0);
                 var candidate = Vec3.atBottomCenterOf(feet);
                 double score = citizen.distanceToSqr(candidate);
-                if (score >= distance || pickup && candidate.distanceToSqr(point) > 4
-                        || !level.getBlockState(feet.below()).isFaceSturdy(level, feet.below(), Direction.UP)
-                        || !level.noCollision(citizen, citizen.getBoundingBox().move(candidate.subtract(citizen.position())))) continue;
-                var hit = level.clip(new ClipContext(candidate.add(0, citizen.getEyeHeight(), 0), pickup ? point : Vec3.atCenterOf(pos),
-                        ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, citizen));
-                if (hit.getType() != HitResult.Type.MISS && !hit.getBlockPos().equals(pos)) continue;
+                if (score >= distance || !canApproach(feet, pos, center, true)) continue;
                 best = candidate;
                 distance = score;
             }
@@ -194,7 +205,7 @@ public final class CitizenShopping {
     }
 
     public boolean move(Vec3 point) {
-        return moveTo(approach(point, false));
+        return moveTo(approach(point));
     }
 
     boolean moveTo(@Nullable Vec3 target) {
@@ -309,12 +320,21 @@ public final class CitizenShopping {
     }
 
     private int lastMissingDay = -1;
+    private boolean displayLoaded() {
+        var pos = source.lastKnownPos();
+        if (!Offer.loaded(level(), pos)) return false;
+        return !(level().getBlockEntity(pos) instanceof com.simibubi.create.content.logistics.tableCloth.TableClothBlockEntity cloth)
+                || Offer.loaded(level(), pos.offset(cloth.requestData.targetOffset));
+    }
+
     private void savings() {
         if (!Objects.equals(district, citizen.citizenState().population().districtId())) { finish(false, "district changed"); return; }
-        var config = ModConfigs.SERVER.economy;
-        if (!Offer.loaded(level(), source.lastKnownPos())) return;
-        if (level().getBlockEntity(source.lastKnownPos()) instanceof com.simibubi.create.content.logistics.tableCloth.TableClothBlockEntity cloth
-                && !Offer.loaded(level(), source.lastKnownPos().offset(cloth.requestData.targetOffset))) return;
+        int limit = ModConfigs.SERVER.economy.savingDays.get();
+        if (elapsed <= limit && displayLoaded()) checkSavedOffer();
+        if (step == Step.SAVING && elapsed >= limit) finish(false, "saving expired");
+    }
+
+    private void checkSavedOffer() {
         var offer = source.resolve(level());
         if (!matches(offer)) { finish(false, "listing ended"); return; }
         var currency = Currency.current();
@@ -326,11 +346,10 @@ public final class CitizenShopping {
         if (offer.stocked(level()) && keeper(offer) != null) {
             missing = 0;
             if (citizen.wallet().balance() >= goal) { visit(); return; }
-        } else if (Offer.loaded(level(), offer.ticker()) && elapsed != lastMissingDay) {
+        } else if (elapsed != lastMissingDay && Offer.loaded(level(), offer.ticker()) && Offer.neighborsLoaded(level(), offer.ticker())) {
             lastMissingDay = elapsed;
-            if (++missing >= config.missingDays.get()) { finish(false, "out of stock"); return; }
+            if (++missing >= ModConfigs.SERVER.economy.missingDays.get()) finish(false, "out of stock");
         }
-        if (elapsed >= config.savingDays.get()) finish(false, "saving expired");
     }
 
     private void finish(boolean success, String result) {
@@ -370,6 +389,7 @@ public final class CitizenShopping {
 
     public void load(CompoundTag tag) {
         citizen.showShoppingVisual(ShoppingVisual.NONE);
+        nextCheck = 0;
         reason = tag.getString("Failure");
         step = Step.IDLE;
         source = PurchasedRegisterRef.load(tag.getCompound("Origin"));

@@ -12,12 +12,14 @@ import com.simibubi.create.content.logistics.depot.DepotBehaviour;
 import com.simibubi.create.content.logistics.depot.DepotBlockEntity;
 import com.simibubi.create.content.logistics.packager.PackagerBlockEntity;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.*;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 
 final class DeliverySearch {
@@ -26,6 +28,8 @@ final class DeliverySearch {
     private final List<Blocked> blocked = new ArrayList<>();
     private record Blocked(Pickup pickup, int retryAtRemainingTicks) {}
     private Pickup candidate;
+    private List<Vec3> approaches = List.of();
+    private int nextApproach;
     private int delay, settled, stalled;
     private boolean moving;
     private double bestDistance;
@@ -34,6 +38,8 @@ final class DeliverySearch {
 
     void reset(int stagger) {
         candidate = null;
+        approaches = List.of();
+        nextApproach = 0;
         moving = false;
         blocked.clear();
         delay = Math.floorMod(stagger, ModConfigs.SERVER.economy.searchInterval.get());
@@ -111,7 +117,7 @@ final class DeliverySearch {
         var box = available(level, pos, holder);
         if (!delivery.mine(box)) return;
         var pickup = new Pickup(pos, point(pos, holder), holder, box.copy());
-        for (var entry : blocked) if (pickup.same(entry.pickup)) return;
+        for (var entry : blocked) if (pickup.same(entry.pickup) && !inReach(citizen, pickup)) return;
         if (candidate != null) {
             boolean direct = inReach(citizen, pickup);
             if (direct != inReach(citizen, candidate)) {
@@ -121,21 +127,43 @@ final class DeliverySearch {
         candidate = pickup;
     }
 
-    private void abandon(Citizen citizen) {
+    private void stopMoving(Citizen citizen) {
         var intent = citizen.intents().active();
         if (moving && intent != null && intent.source() == CitizenIntent.Source.FASHION) citizen.intents().cancel();
-        candidate = null;
         moving = false;
+    }
+
+    private void abandon(Citizen citizen) {
+        stopMoving(citizen);
+        candidate = null;
+        approaches = List.of();
+        nextApproach = 0;
+    }
+
+    private static List<Vec3> approaches(Citizen citizen, CitizenShopping shopping, Pickup pickup) {
+        var points = new ArrayList<Vec3>(4);
+        for (Direction side : Direction.Plane.HORIZONTAL) {
+            var adjacent = pickup.pos.relative(side);
+            for (int dy = -1; dy <= 1; dy++) {
+                var feet = adjacent.offset(0, dy, 0);
+                var point = Vec3.atBottomCenterOf(feet);
+                if (point.distanceToSqr(pickup.point) <= 4
+                        && shopping.canApproach(feet, pickup.pos, pickup.point, !(pickup.holder instanceof PackageEntity)))
+                    points.add(point);
+            }
+        }
+        points.sort(Comparator.comparingDouble(citizen::distanceToSqr));
+        return points;
     }
 
     private boolean failed(Citizen citizen, ServerLevel level) {
         var intent = citizen.intents().active();
-        if (intent == null || intent.source() != CitizenIntent.Source.FASHION || intent.retryCount() > 0
-                || citizen.routeMovement().consecutiveFailures() > 0) return true;
+        if (intent == null || intent.source() != CitizenIntent.Source.FASHION || intent.position() == null) return true;
         if (CitizenPathfindingScheduler.get(level).pending(citizen)
                 || citizen.routeMovement().state() == CitizenRouteMovement.State.WAIT_CROSSING
                 || ((CitizenNavigation) citizen.getNavigation()).transportProgress()) return false;
-        double distance = citizen.position().distanceTo(candidate.point);
+        if (intent.retryCount() > 0 || citizen.routeMovement().consecutiveFailures() > 0) return true;
+        double distance = citizen.position().distanceTo(intent.position());
         if (distance < bestDistance - .25) {
             bestDistance = distance;
             stalled = 0;
@@ -164,13 +192,22 @@ final class DeliverySearch {
             abandon(citizen);
             return current.take();
         }
-        if (!moving) {
-            if (citizen.intents().active() != null) return ItemStack.EMPTY;
-            moving = shopping.moveTo(shopping.approach(current.point, true));
-            bestDistance = citizen.position().distanceTo(current.point);
+        if (settled == REST_TICKS) approaches = approaches(citizen, shopping, current);
+        if (moving) {
+            if (!failed(citizen, level)) return ItemStack.EMPTY;
+            stopMoving(citizen);
+        }
+        if (citizen.intents().active() != null) return ItemStack.EMPTY;
+        // Exhaust this snapshot before retrying any failed point, even on slow routes.
+        while (nextApproach < approaches.size()) {
+            var target = approaches.get(nextApproach++);
+            if (settled > REST_TICKS && !shopping.canApproach(BlockPos.containing(target), current.pos,
+                    current.point, !(current.holder instanceof PackageEntity))) continue;
+            moving = shopping.moveTo(target);
+            bestDistance = citizen.position().distanceTo(target);
             stalled = 0;
-            if (moving) return ItemStack.EMPTY;
-        } else if (!failed(citizen, level)) return ItemStack.EMPTY;
+            return ItemStack.EMPTY;
+        }
         blocked.add(new Blocked(candidate, wait - RETRY_TICKS));
         abandon(citizen);
         return ItemStack.EMPTY;
