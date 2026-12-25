@@ -227,6 +227,7 @@ public final class CommerceGameTests {
             cloth.priceTag.setFilter(coin.copy());
             cloth.priceTag.count = 2;
             if (autonomous) {
+                CitizenShoppingGameTests.checkLastIncomeDay(helper, table);
                 helper.assertTrue(buyer.shopping().start(), "Start shopping " + buyer.shopping().status());
                 return;
             }
@@ -392,7 +393,7 @@ public final class CommerceGameTests {
         helper.succeed();
     }
 
-    private static com.simibubi.create.content.logistics.packager.PackagerBlockEntity packageAt(
+    static com.simibubi.create.content.logistics.packager.PackagerBlockEntity packageAt(
             GameTestHelper helper, BlockPos pos, UUID transaction, int index) {
         var level = helper.getLevel();
         level.setBlockAndUpdate(pos, AllBlocks.PACKAGER.getDefaultState());

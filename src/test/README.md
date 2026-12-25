@@ -160,6 +160,8 @@ JEI有効の`runFashionTestClient`はCreate標準デプロイヤーでの写真U
 
 `GarmentPricesTest` は生成レシピを逆順でも解析し、多段の中間品、循環、未知の材料、通貨換算後の端数を検査する。原価表は `build/commerce-prices.tsv` に出力する。`CommerceGameTests` は実際の RecipeManager でも全衣服と各レシピの素材を照合する。市民の取引では決済直後の売上、未確認注文の再読込、分割荷物の移動、壁越しの取得拒否と時間切れ、衣装固定中の一般商品購入、開封・食事中の再読込、旧形式の手持ち復元を検査する。
 
+`CitizenShoppingGameTests` は収入日と貯金期限、同じ荷物への別方向からの接近、探索待ちと停滞、受取期限の保存と解除を検査する。店舗のロード状態は保存した注文の参照先をロード済み座標と未ロード座標で切り替えて再現する。`commerce_pickup` バッチでは最寄りの接近地点を壁で囲み、実際の経路探索で別方向から回収する。
+
 Create: Numismatics 1.1.0 Forgeを追加する場合は検証用JARを`run/commerce/dependencies/numismatics-1.1.0.jar`に置き、`-PnumismaticsEnabled=true`を付ける。Destroyは従来の`-PdestroyEnabled=true`を併用できる。
 
 `runFashionTestClient` の `build/commerce-citizen-shopping.png` は、追跡開始時に表示情報を受け取った市民の比較用画像。左から買い物リストの携行、受け渡し、紙袋、小包、食事、飲用の順で、長袖と手持ちの位置を確認する。
