@@ -9,6 +9,7 @@ import com.rexhub.createapparel.fashion.FashionEvaluator;
 import com.rexhub.createapparel.fashion.PurchasedRegisterRef;
 import com.rexhub.createapparel.garment.GarmentItem;
 import com.rexhub.createapparel.garment.GarmentSlot;
+import com.simibubi.create.AllItems;
 import com.simibubi.create.content.logistics.stockTicker.PackageOrder;
 import com.simibubi.create.content.logistics.stockTicker.StockTickerInteractionHandler;
 import net.minecraft.nbt.CompoundTag;
@@ -17,7 +18,6 @@ import net.minecraft.core.Direction;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.AABB;
@@ -26,7 +26,7 @@ import javax.annotation.Nullable;
 import java.util.*;
 
 public final class CitizenShopping {
-    private enum Step { IDLE, SAVING, DISPLAY, BROWSE, KEEPER, DELIVERY }
+    private enum Step { IDLE, SAVING, DISPLAY, BROWSE, KEEPER, HANDOFF, DELIVERY }
     private final Citizen citizen;
     private Step step = Step.IDLE;
     private PurchasedRegisterRef source;
@@ -36,7 +36,7 @@ public final class CitizenShopping {
     private long goal;
     private UUID district;
     private String reason = "";
-    private boolean resume;
+    private boolean resume, clothing;
     private long nextCheck;
     private final Delivery delivery = new Delivery();
 
@@ -60,7 +60,7 @@ public final class CitizenShopping {
 
     public boolean canStart() {
         return idle() && !citizen.isNoAi() && !citizen.isPassenger() && !citizen.isLeashed() && !citizen.interaction().active()
-                && !citizen.citizenState().fashion().forceFashion() && citizen.intents().active() == null
+                && citizen.intents().active() == null
                 && !CitizenPopulationManager.get(level()).reserved(citizen.getUUID())
                 && CitizenActivityScheduler.get(level()).state(citizen) != CitizenActivityScheduler.State.THROTTLED
                 && level().getGameTime() >= citizen.citizenState().fashion().cooldownUntil();
@@ -106,7 +106,7 @@ public final class CitizenShopping {
 
     public boolean start() { return choose(null, null, null); }
     public boolean choose(@Nullable PurchasedRegisterRef origin, @Nullable ItemStack wanted, @Nullable GarmentSlot slot) {
-        if (!canStart()) return false;
+        if (!canStart() || origin != null && citizen.citizenState().fashion().forceFashion()) return false;
         var currency = Currency.current();
         citizen.wallet().currency(currency);
         var candidates = origin == null ? Offer.nearby(level(), citizen.position(), 32) : new ArrayList<Offer>();
@@ -141,13 +141,14 @@ public final class CitizenShopping {
         if (selected == null) { reason = "no eligible offer"; return false; }
         long cost = currency.value(selected.payment(), selected.amount());
         long balance = citizen.wallet().balance();
+        boolean garment = selected.containsGarment();
         if (cost > balance) {
-            boolean clothing = selected.goods().stream().anyMatch(e -> e.stack.getItem() instanceof GarmentItem);
-            if (cost > cap() || !clothing && citizen.getRandom().nextDouble() >= ModConfigs.SERVER.economy.savingChance.get()) return false;
+            if (cost > cap() || !garment && citizen.getRandom().nextDouble() >= ModConfigs.SERVER.economy.savingChance.get()) return false;
         } else if (citizen.getRandom().nextDouble() >= ShoppingDecision.willingness(cost, balance)) {
             reason = "budget"; return false;
         }
         source = selected.source();
+        clothing = garment;
         goods = new PackageOrder(selected.goods()).write();
         payment = selected.payment().copy();
         quantity = selected.amount();
@@ -166,7 +167,7 @@ public final class CitizenShopping {
     }
 
     @Nullable
-    private Vec3 approach(Vec3 point) {
+    Vec3 approach(Vec3 point, boolean pickup) {
         var level = level();
         var pos = BlockPos.containing(point);
         if (!Offer.loaded(level, pos)) return null;
@@ -179,9 +180,10 @@ public final class CitizenShopping {
                 var feet = adjacent.offset(0, dy, 0);
                 var candidate = Vec3.atBottomCenterOf(feet);
                 double score = citizen.distanceToSqr(candidate);
-                if (score >= distance || !level.getBlockState(feet.below()).isFaceSturdy(level, feet.below(), Direction.UP)
+                if (score >= distance || pickup && candidate.distanceToSqr(point) > 4
+                        || !level.getBlockState(feet.below()).isFaceSturdy(level, feet.below(), Direction.UP)
                         || !level.noCollision(citizen, citizen.getBoundingBox().move(candidate.subtract(citizen.position())))) continue;
-                var hit = level.clip(new ClipContext(candidate.add(0, citizen.getEyeHeight(), 0), Vec3.atCenterOf(pos),
+                var hit = level.clip(new ClipContext(candidate.add(0, citizen.getEyeHeight(), 0), pickup ? point : Vec3.atCenterOf(pos),
                         ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, citizen));
                 if (hit.getType() != HitResult.Type.MISS && !hit.getBlockPos().equals(pos)) continue;
                 best = candidate;
@@ -192,9 +194,11 @@ public final class CitizenShopping {
     }
 
     public boolean move(Vec3 point) {
-        if (citizen.intents().active() != null) return false;
-        var target = approach(point);
-        if (target == null) return false;
+        return moveTo(approach(point, false));
+    }
+
+    boolean moveTo(@Nullable Vec3 target) {
+        if (target == null || citizen.intents().active() != null) return false;
         var manager = CitizenPopulationManager.get(level());
         var district = manager.physicalDistrict(target);
         long now = level().getGameTime();
@@ -206,7 +210,18 @@ public final class CitizenShopping {
         if (step == Step.DISPLAY) {
             step = Step.BROWSE;
             browse = 20 + citizen.getRandom().nextInt(41);
-        } else if (step == Step.KEEPER) checkout();
+        } else if (step == Step.KEEPER) {
+            step = Step.HANDOFF;
+            browse = ShoppingVisual.HANDOFF_TICKS;
+            showList();
+        }
+    }
+
+    private void showList() {
+        boolean handoff = step == Step.HANDOFF;
+        citizen.showShoppingVisual(ShoppingVisual.of(AllItems.SHOPPING_LIST.asStack(),
+                handoff ? ShoppingVisual.Motion.HANDOFF : ShoppingVisual.Motion.CARRY,
+                handoff ? level().getGameTime() + browse : 0));
     }
 
     private boolean matches(@Nullable Offer offer) {
@@ -219,24 +234,39 @@ public final class CitizenShopping {
         if (offer == null || keeper == null || citizen.distanceToSqr(keeper) > 9 || !citizen.hasLineOfSight(keeper)
                 || !matches(offer) || !ItemStack.isSameItemSameTags(payment, offer.payment()) || quantity != offer.amount()
                 || !offer.stocked(level())) { finish(false, "offer changed"); return; }
-        citizen.swing(InteractionHand.MAIN_HAND);
         if (!CitizenCheckout.order(citizen, offer, delivery)) { finish(false, "checkout refused"); return; }
+        citizen.showShoppingVisual(ShoppingVisual.NONE);
         step = Step.DELIVERY;
     }
 
+    public boolean permitsFashionIntent() {
+        return !citizen.citizenState().fashion().forceFashion() || busy() && (paid() || !clothing);
+    }
+
+    public void enforceFashionLock() {
+        if (!citizen.citizenState().fashion().forceFashion()) return;
+        if (!idle() && !paid() && clothing) finish(false, "locked");
+        else if (!busy() && citizen.intents().active() != null && citizen.intents().active().source() == CitizenIntent.Source.FASHION)
+            citizen.intents().cancel();
+    }
+
     public void pause() {
+        citizen.showShoppingVisual(ShoppingVisual.NONE);
         if (busy() && !paid()) finish(false, "interrupted");
     }
 
     public void tick() {
+        enforceFashionLock();
         if (idle()) return;
         if (citizen.isPassenger() || citizen.isNoAi() || citizen.isLeashed() || citizen.interaction().active()
-                || CitizenActivityScheduler.get(level()).state(citizen) == CitizenActivityScheduler.State.THROTTLED) return;
+                || CitizenActivityScheduler.get(level()).state(citizen) == CitizenActivityScheduler.State.THROTTLED) {
+            citizen.showShoppingVisual(ShoppingVisual.NONE);
+            return;
+        }
         if (paid()) {
             if (delivery.tick(citizen, this)) finish(delivery.success(), delivery.failure());
             return;
         }
-        if (citizen.citizenState().fashion().forceFashion()) { finish(false, "locked"); return; }
         if (step == Step.SAVING) {
             long now = level().getGameTime();
             if (now < nextCheck || citizen.intents().active() != null) return;
@@ -246,9 +276,22 @@ public final class CitizenShopping {
         }
         if (resume) {
             resume = false;
-            if (!matches(source.resolve(level()))) { finish(false, "display gone"); return; }
-            visit();
+            var offer = source.resolve(level());
+            if (!matches(offer)) { finish(false, "display gone"); return; }
+            if (step == Step.KEEPER || step == Step.HANDOFF) {
+                var keeper = keeper(offer);
+                if (keeper == null || !move(keeper.position())) { finish(false, "keeper unavailable"); return; }
+                step = Step.KEEPER;
+                showList();
+            } else visit();
             return;
+        }
+        if (step == Step.HANDOFF || step == Step.KEEPER) {
+            if (citizen.shoppingVisual().item().isEmpty()) showList();
+            if (step == Step.HANDOFF) {
+                if (--browse <= 0) checkout();
+                return;
+            }
         }
         if (step == Step.BROWSE) {
             var target = Vec3.atCenterOf(source.lastKnownPos());
@@ -260,7 +303,7 @@ public final class CitizenShopping {
                 finish(false, "keeper unavailable"); return;
             }
             step = Step.KEEPER;
-            citizen.swing(InteractionHand.MAIN_HAND);
+            showList();
         } else if (citizen.intents().active() == null || citizen.intents().active().source() != CitizenIntent.Source.FASHION)
             finish(false, "route cancelled");
     }
@@ -291,6 +334,7 @@ public final class CitizenShopping {
     }
 
     private void finish(boolean success, String result) {
+        citizen.showShoppingVisual(ShoppingVisual.NONE);
         reason = result;
         step = Step.IDLE;
         resume = false;
@@ -325,6 +369,7 @@ public final class CitizenShopping {
     }
 
     public void load(CompoundTag tag) {
+        citizen.showShoppingVisual(ShoppingVisual.NONE);
         reason = tag.getString("Failure");
         step = Step.IDLE;
         source = PurchasedRegisterRef.load(tag.getCompound("Origin"));
@@ -332,6 +377,7 @@ public final class CitizenShopping {
         try { step = Step.valueOf(tag.getString("Step")); }
         catch (IllegalArgumentException ignored) { return; }
         goods = tag.getCompound("Goods").copy();
+        clothing = PackageOrder.read(goods).stacks().stream().anyMatch(entry -> entry.stack.getItem() instanceof GarmentItem);
         payment = ItemStack.of(tag.getCompound("Payment"));
         quantity = tag.getInt("Quantity");
         goal = tag.getLong("Goal");
@@ -339,9 +385,12 @@ public final class CitizenShopping {
         missing = tag.getInt("Missing");
         lastMissingDay = tag.getInt("MissingDay");
         district = tag.hasUUID("District") ? tag.getUUID("District") : null;
-        if (paid()) delivery.load(tag.getCompound("Delivery"));
+        if (paid()) delivery.load(citizen, tag.getCompound("Delivery"));
         resume = busy() && !paid();
     }
 
-    public void dying() { if (paid()) delivery.dying(citizen); }
+    public void dying() {
+        citizen.showShoppingVisual(ShoppingVisual.NONE);
+        if (paid()) delivery.clear();
+    }
 }

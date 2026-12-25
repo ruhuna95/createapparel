@@ -1,6 +1,11 @@
 package com.rexhub.createapparel.commerce;
 
 import com.rexhub.createapparel.CreateApparel;
+import com.rexhub.createapparel.garment.GarmentDefinitionManager;
+import com.rexhub.createapparel.garment.GarmentItem;
+import com.rexhub.createapparel.recipe.SewingRecipe;
+import com.simibubi.create.AllItems;
+import com.simibubi.create.content.logistics.box.PackageItem;
 import com.rexhub.createapparel.fashion.PurchasedRegisterRef;
 import com.rexhub.createapparel.init.ModEntities;
 import com.rexhub.createapparel.init.ModItems;
@@ -71,11 +76,41 @@ public final class CommerceGameTests {
         var payments = ticker.getReceivedPaymentsHandler();
         buyer.wallet().currency(currency);
         buyer.wallet().set(3);
+        var manager = com.rexhub.createapparel.citizen.population.CitizenPopulationManager.get(level);
+        var panel = station.east(2);
+        level.setBlockAndUpdate(panel.south(), Blocks.STONE.defaultBlockState());
+        level.setBlockAndUpdate(panel, ModBlocks.CITIZEN_GAUGE.get().defaultBlockState());
+        var gauge = (com.rexhub.createapparel.block.entity.CitizenGaugeBlockEntity) level.getBlockEntity(panel);
+        gauge.initialize(station);
+        var district = manager.register(gauge);
+        manager.settings(district.id(), 2, 0);
+        var economy = manager.economy(district);
         var restored = new Delivery();
+        int[] ticks = new int[2];
         helper.onEachTick(() -> {
             if (helper.getTick() < 15) return;
             if (helper.getTick() > 15) {
-                if (!restored.tick(buyer, buyer.shopping())) return;
+                boolean done = restored.tick(buyer, buyer.shopping());
+                var visual = buyer.shoppingVisual();
+                helper.assertTrue(buyer.getMainHandItem().is(Items.STICK) && !buyer.isUsingItem(), "Display never replaces equipment");
+                if (visual.item().getItem() instanceof ShoppingBags.Bag) {
+                    helper.assertTrue(!visual.item().hasTag(), "Only bag appearance is sent");
+                    if (++ticks[0] == 7) {
+                        var save = restored.save();
+                        helper.assertTrue(ItemStack.of(save.getCompound("PendingBox")).is(visual.item().getItem()), "Exact bag saved");
+                        buyer.showShoppingVisual(ShoppingVisual.NONE);
+                        restored.load(buyer, save);
+                    }
+                } else if (visual.motion() == ShoppingVisual.Motion.EAT) {
+                    helper.assertTrue(visual.item().is(Items.SPIDER_EYE), "Show purchased food");
+                    if (++ticks[1] == 20) {
+                        buyer.showShoppingVisual(ShoppingVisual.NONE);
+                        restored.load(buyer, restored.save());
+                    }
+                }
+                if (!done) return;
+                helper.assertTrue(ticks[0] == 15 && ticks[1] == 40 && visual.item().isEmpty(), "One opening and one meal across saves");
+                helper.assertTrue(economy.total() == 3 && buyer.wallet().balance() == 0, "No second sale at pickup");
                 helper.assertTrue(restored.success() && machine.heldBox.isEmpty(), "Picked up exact order");
                 helper.assertTrue(buyer.getMainHandItem().is(Items.STICK) && buyer.getActiveEffects().isEmpty(), "No food effect");
                 helper.succeed();
@@ -87,13 +122,17 @@ public final class CommerceGameTests {
             var delivery = new Delivery();
             helper.assertTrue(!CitizenCheckout.order(buyer, offer, delivery), "Reject full payment storage");
             helper.assertTrue(buyer.wallet().balance() == 3 && chest.getItem(0).getCount() == 5, "No partial payment, wallet=" + buyer.wallet().balance() + " chest=" + chest.getItem(0) + " box=" + machine.heldBox);
+            helper.assertTrue(economy.total() == 0, "No sale before payment");
             payments.extractItem(0, 64, false);
             helper.assertTrue(ticker.getAccurateSummary().getCountOf(goods.stack) == 5, "Stock Link sees chest");
             helper.assertTrue(CitizenCheckout.order(buyer, offer, delivery), "Accept exact balance");
             helper.assertTrue(buyer.wallet().balance() == 0 && payments.getStackInSlot(0).getCount() == 3, "Paid once");
             helper.assertTrue(chest.getItem(0).getCount() == 3 && machine.heldBox.getItem() instanceof ShoppingBags.Bag, "Packed two");
             helper.assertTrue(delivery.save().getBoolean("Confirmed"), "Dispatch confirmed");
-            restored.load(delivery.save());
+            helper.assertTrue(economy.total() == 3, "Sale already recorded before pickup");
+            var unconfirmed = delivery.save();
+            unconfirmed.remove("Confirmed");
+            restored.load(buyer, unconfirmed);
         });
     }
 
@@ -142,10 +181,22 @@ public final class CommerceGameTests {
             buyer.moveTo(table.getX() + .5, table.getY(), table.getZ() + 1.5);
             level.addFreshEntity(buyer);
             buyer.wallet().set(100);
+            buyer.citizenState().fashion().setForceFashion(true);
+            var motions = java.util.EnumSet.noneOf(ShoppingVisual.Motion.class);
+            boolean[] seen = new boolean[2];
             var scheduler = com.rexhub.createapparel.citizen.route.CitizenActivityScheduler.get(level);
             scheduler.forceActive(buyer, com.rexhub.createapparel.citizen.route.CitizenActivityScheduler.Reason.INTERACTION, 500);
             helper.onEachTick(() -> {
                 if (helper.getTick() <= 16) return;
+                var visual = buyer.shoppingVisual();
+                if (!visual.item().isEmpty()) {
+                    motions.add(visual.motion());
+                    if (AllItems.SHOPPING_LIST.isIn(visual.item())) {
+                        helper.assertTrue(!buyer.shopping().paid() && !visual.item().hasTag(), "List is cosmetic and unpaid");
+                        seen[0] = true;
+                    }
+                    if (PackageItem.isPackage(visual.item())) seen[1] = true;
+                }
                 if (!buyer.shopping().idle()) {
                     helper.assertTrue(helper.getTick() < 390, "Stuck at " + buyer.position() + " " + buyer.shopping().status());
                     return;
@@ -157,6 +208,8 @@ public final class CommerceGameTests {
                 helper.assertTrue(keeper.onCreateSeat() && buyer.getMainHandItem().isEmpty()
                         && ((com.simibubi.create.content.logistics.packager.PackagerBlockEntity) level.getBlockEntity(pos)).heldBox.isEmpty(),
                         "Seller stays seated and buyer finishes eating");
+                helper.assertTrue(seen[0] && seen[1] && motions.contains(ShoppingVisual.Motion.HANDOFF)
+                        && motions.contains(ShoppingVisual.Motion.EAT) && visual.item().isEmpty(), "List, handoff, package and meal under Force Fashion");
                 buyer.discard();
                 keeper.discard();
                 helper.succeed();
@@ -269,5 +322,174 @@ public final class CommerceGameTests {
         lines.getCompound(0).putInt("Quantity", 1);
         helper.assertTrue(ShopList.updateQuantity(lines, offer, -1) == ShopCheck.OK && lines.isEmpty(), "Remove the last item");
         helper.assertTrue(ShopList.updateQuantity(lines, offer, -1) == ShopCheck.UNCHANGED && lines.isEmpty(), "Ignore an absent item");
+    }
+
+    @GameTest(template = "release_retail", batch = "commerce")
+    public static void everyGarmentRecipeHasAPrice(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var missing = new java.util.HashSet<>(GarmentDefinitionManager.all().stream().map(d -> d.id()).toList());
+        int variants = 0;
+        for (var recipe : level.getRecipeManager().getRecipes()) {
+            if (!recipe.getId().getNamespace().equals(CreateApparel.MOD_ID)) continue;
+            var output = recipe.getResultItem(level.registryAccess());
+            if (!(output.getItem() instanceof GarmentItem)) continue;
+            missing.remove(net.minecraftforge.registries.ForgeRegistries.ITEMS.getKey(output.getItem()));
+            if (recipe instanceof SewingRecipe stitch) {
+                for (var tag : stitch.fabricTags()) {
+                    var stack = output.copy();
+                    stack.getOrCreateTagElement("GarmentData").putString("material", GarmentPrices.material(tag.location().toString()));
+                    helper.assertTrue(GarmentPrices.recommend(level, stack).orElse(0) > 0, recipe.getId() + " " + tag);
+                    variants++;
+                }
+            } else {
+                helper.assertTrue(GarmentPrices.recommend(level, output).orElse(0) > 0, recipe.getId() + " " + output.getTag());
+                variants++;
+            }
+        }
+        helper.assertTrue(missing.isEmpty() && variants >= 586, "Missing garments " + missing + ", variants " + variants);
+        helper.succeed();
+    }
+
+    @GameTest(template = "release_retail", batch = "commerce")
+    public static void blockedFragmentDoesNotStarveAnotherAndCanMove(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var center = helper.absolutePos(new BlockPos(5, 2, 5));
+        var buyer = ModEntities.CITIZEN.get().create(level);
+        buyer.moveTo(center.getX() + .5, center.getY(), center.getZ() + .5);
+        var scheduler = com.rexhub.createapparel.citizen.route.CitizenActivityScheduler.get(level);
+        scheduler.forceActive(buyer, com.rexhub.createapparel.citizen.route.CitizenActivityScheduler.Reason.INTERACTION, 100);
+        var origin = new PurchasedRegisterRef(UUID.randomUUID(), UUID.randomUUID(), 0, level.dimension().location(), center);
+        var offer = new Offer(origin, UUID.randomUUID(), center, "Shop",
+                List.of(new BigItemStack(new ItemStack(Items.POTION), 2)), new ItemStack(Currency.current().baseItem()), 1);
+        var delivery = new Delivery();
+        var id = UUID.randomUUID();
+        delivery.begin(buyer, offer, id, 123, Currency.current(), 1);
+        var blocked = packageAt(helper, center.east(2), id, 0);
+        var open = packageAt(helper, center.west(3), id, 1);
+        for (var side : Direction.Plane.HORIZONTAL) {
+            var wall = blocked.getBlockPos().relative(side);
+            level.setBlockAndUpdate(wall, Blocks.STONE.defaultBlockState());
+            level.setBlockAndUpdate(wall.above(), Blocks.STONE.defaultBlockState());
+        }
+        helper.assertTrue(delivery.mine(open.heldBox) && delivery.mine(blocked.heldBox), "Both fragments match before routing");
+        level.setBlockAndUpdate(center.west(2).below(), Blocks.STONE.defaultBlockState());
+        for (int i = 0; i < 85 && buyer.intents().active() == null; i++) delivery.tick(buyer, buyer.shopping());
+        helper.assertTrue(buyer.intents().active() != null && buyer.intents().active().position().x < center.getX(),
+                "Skip the nearer, inaccessible package: " + buyer.intents().active() + " " + delivery.status());
+        buyer.moveTo(center.getX() - 1.5, center.getY(), center.getZ() + .5);
+        delivery.tick(buyer, buyer.shopping());
+        helper.assertTrue(open.heldBox.isEmpty() && !blocked.heldBox.isEmpty(), "Take only the accessible fragment");
+        open.heldBox = blocked.heldBox;
+        blocked.heldBox = ItemStack.EMPTY;
+        scheduler.remove(buyer.getUUID());
+        int drinks = 0;
+        for (int i = 0; i < 110; i++) {
+            if (delivery.tick(buyer, buyer.shopping())) break;
+            if (buyer.shoppingVisual().motion() == ShoppingVisual.Motion.DRINK) drinks++;
+        }
+        helper.assertTrue(delivery.success() && drinks == 40 && open.heldBox.isEmpty()
+                && buyer.getMainHandItem().isEmpty() && buyer.shoppingVisual().item().isEmpty(), "Two fragments, one cosmetic drink");
+        helper.succeed();
+    }
+
+    private static com.simibubi.create.content.logistics.packager.PackagerBlockEntity packageAt(
+            GameTestHelper helper, BlockPos pos, UUID transaction, int index) {
+        var level = helper.getLevel();
+        level.setBlockAndUpdate(pos, AllBlocks.PACKAGER.getDefaultState());
+        var machine = (com.simibubi.create.content.logistics.packager.PackagerBlockEntity) level.getBlockEntity(pos);
+        var box = PackageItem.containing(List.of(new ItemStack(Items.POTION)));
+        PackageItem.setOrder(box, 123, 0, true, index, index == 1, null);
+        box.getOrCreateTag().putUUID(CitizenCheckout.TRANSACTION, transaction);
+        machine.animationInward = false;
+        machine.heldBox = box;
+        com.rexhub.createapparel.fashion.FashionWorldIndex.get(level).update(machine, true);
+        return machine;
+    }
+
+    @GameTest(template = "release_retail", batch = "commerce")
+    public static void forceFashionOnlyCancelsUnpaidClothing(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var buyer = ModEntities.CITIZEN.get().create(level);
+        var origin = new PurchasedRegisterRef(UUID.randomUUID(), UUID.randomUUID(), 0, level.dimension().location(), BlockPos.ZERO);
+        var tag = new net.minecraft.nbt.CompoundTag();
+        tag.put("Origin", origin.save());
+        var goods = new java.util.ArrayList<BigItemStack>();
+        goods.add(new BigItemStack(new ItemStack(Items.APPLE), 1));
+        for (boolean mixed : new boolean[]{false, true}) {
+            if (mixed) goods.add(new BigItemStack(new ItemStack(ModItems.T_SHIRT.get()), 1));
+            tag.put("Goods", new com.simibubi.create.content.logistics.stockTicker.PackageOrder(goods).write());
+            for (String step : List.of("SAVING", "DISPLAY", "BROWSE", "KEEPER", "HANDOFF", "DELIVERY")) {
+                tag.putString("Step", step);
+                buyer.citizenState().fashion().setForceFashion(false);
+                buyer.shopping().load(tag);
+                buyer.citizenState().fashion().setForceFashion(true);
+                buyer.shopping().enforceFashionLock();
+                boolean cancel = mixed && !step.equals("DELIVERY");
+                helper.assertTrue(buyer.shopping().idle() == cancel, "Incorrect lock for " + step + " mixed=" + mixed);
+            }
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "release_retail", batch = "commerce")
+    public static void inaccessibleBoxTimesOutWithoutRefund(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var center = helper.absolutePos(new BlockPos(5, 2, 5));
+        var buyer = ModEntities.CITIZEN.get().create(level);
+        buyer.moveTo(center.getX() + .75, center.getY(), center.getZ() + .5);
+        var origin = new PurchasedRegisterRef(UUID.randomUUID(), UUID.randomUUID(), 0, level.dimension().location(), center);
+        var offer = new Offer(origin, UUID.randomUUID(), center, "Shop",
+                List.of(new BigItemStack(new ItemStack(Items.POTION), 1)), new ItemStack(Currency.current().baseItem()), 1);
+        var delivery = new Delivery();
+        var transaction = UUID.randomUUID();
+        delivery.begin(buyer, offer, transaction, 123, Currency.current(), 1);
+        var machine = packageAt(helper, center.east(2), transaction, 0);
+        level.setBlockAndUpdate(center.east(), Blocks.STONE.defaultBlockState());
+        level.setBlockAndUpdate(center.east().above(), Blocks.STONE.defaultBlockState());
+        helper.assertTrue(buyer.distanceToSqr(net.minecraft.world.phys.Vec3.atCenterOf(machine.getBlockPos())) <= 4,
+                "The obstructed package must be within pickup range");
+        var balance = buyer.wallet().balance();
+        int limit = delivery.save().getInt("Wait");
+        for (int i = 0; i < limit; i++)
+            helper.assertTrue(!delivery.tick(buyer, buyer.shopping()), "Stay within the delivery deadline");
+        helper.assertTrue(delivery.tick(buyer, buyer.shopping()) && !delivery.success() && !machine.heldBox.isEmpty()
+                && buyer.wallet().balance() == balance && buyer.shoppingVisual().item().isEmpty(),
+                "No collection through a wall, refund or redelivery after timeout");
+        helper.succeed();
+    }
+
+    @GameTest(template = "release_retail", batch = "commerce")
+    public static void legacyMealRestoresTheHandAndDoesNotDropTheVisual(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var buyer = ModEntities.CITIZEN.get().create(level);
+        var origin = new PurchasedRegisterRef(UUID.randomUUID(), UUID.randomUUID(), 0, level.dimension().location(), BlockPos.ZERO);
+        var offer = new Offer(origin, UUID.randomUUID(), BlockPos.ZERO, "Shop",
+                List.of(new BigItemStack(new ItemStack(Items.CHORUS_FRUIT), 1)), new ItemStack(Currency.current().baseItem()), 1);
+        var delivery = new Delivery();
+        delivery.begin(buyer, offer, UUID.randomUUID(), 123, Currency.current(), 1);
+        var old = delivery.save();
+        old.remove("Meal");
+        old.putInt("Eating", 18);
+        old.put("Previous", new ItemStack(Items.STICK).save(new net.minecraft.nbt.CompoundTag()));
+        var tag = new net.minecraft.nbt.CompoundTag();
+        tag.put("Origin", origin.save());
+        tag.putString("Step", "DELIVERY");
+        tag.put("Delivery", old);
+        buyer.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.CHORUS_FRUIT));
+        buyer.shopping().load(tag);
+        helper.assertTrue(buyer.getMainHandItem().is(Items.STICK), "Restore legacy equipment on load");
+        var scheduler = com.rexhub.createapparel.citizen.route.CitizenActivityScheduler.get(level);
+        scheduler.forceActive(buyer, com.rexhub.createapparel.citizen.route.CitizenActivityScheduler.Reason.INTERACTION, 100);
+        buyer.shopping().tick();
+        helper.assertTrue(buyer.shoppingVisual().item().is(Items.CHORUS_FRUIT), "Continue legacy meal");
+        buyer.shopping().pause();
+        helper.assertTrue(buyer.shoppingVisual().item().isEmpty() && buyer.shopping().paid(), "Pause cosmetic display only");
+        buyer.shopping().load(buyer.shopping().save());
+        buyer.shopping().tick();
+        buyer.shopping().dying();
+        helper.assertTrue(buyer.shoppingVisual().item().isEmpty() && buyer.getMainHandItem().is(Items.STICK)
+                && !buyer.isUsingItem(), "Only original equipment survives for normal death handling");
+        scheduler.remove(buyer.getUUID());
+        helper.succeed();
     }
 }

@@ -74,4 +74,8 @@ public record Offer(PurchasedRegisterRef source, UUID owner, BlockPos ticker, St
         return goods.stream().allMatch(entry -> entry.count > 0 && stock.getCountOf(entry.stack) >= entry.count)
                 ? ShopCheck.OK : ShopCheck.OUT_OF_STOCK;
     }
+
+    boolean containsGarment() {
+        return goods.stream().anyMatch(entry -> entry.stack.getItem() instanceof com.rexhub.createapparel.garment.GarmentItem);
+    }
 }

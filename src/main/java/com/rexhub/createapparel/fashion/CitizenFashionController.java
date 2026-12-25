@@ -1,7 +1,6 @@
 package com.rexhub.createapparel.fashion;
 
 import com.rexhub.createapparel.apparel.ApparelLoadout;
-import com.rexhub.createapparel.citizen.population.CitizenIntent;
 import com.rexhub.createapparel.citizen.population.CitizenPopulationManager;
 import com.rexhub.createapparel.citizen.route.CitizenActivityScheduler;
 import com.rexhub.createapparel.config.ModConfigs;
@@ -33,14 +32,10 @@ public final class CitizenFashionController {
     public void tick() {
         if (!(citizen.level() instanceof ServerLevel level) || !citizen.isAlive()) return;
         citizen.shopping().tick();
-        if (citizen.shopping().busy()) { removed(); return; }
+        if (!citizen.shopping().idle()) { removed(); return; }
         var fashion = citizen.citizenState().fashion();
         var intent = citizen.intents().active();
-        if (fashion.forceFashion()) {
-            removed();
-            if (intent != null && intent.source() == CitizenIntent.Source.FASHION) citizen.intents().cancel();
-            fashion.clearDesire(); return;
-        }
+        boolean observeFashion = !fashion.forceFashion();
         long now = level.getGameTime();
         if (citizen.isNoAi() || citizen.isPassenger() || citizen.isLeashed() || now < fashion.cooldownUntil()
                 || intent != null || CitizenPopulationManager.get(level).reserved(citizen.getUUID())
@@ -49,14 +44,17 @@ public final class CitizenFashionController {
             nextObservation = now + 20 + Math.floorMod(citizen.getUUID().hashCode(), ModConfigs.COMMON.fashion.observationTicks.get());
             nextShopping = now + ModConfigs.COMMON.fashion.shoppingTicks.get(); return;
         }
-        if (now < nextObservation && now < nextShopping) return;
+        if ((!observeFashion || now < nextObservation) && now < nextShopping) {
+            if (!observeFashion && now >= nextObservation) removed();
+            return;
+        }
         var budget = BUDGETS.computeIfAbsent(level, ignored -> new Budget());
         if (budget.tick != now) { budget.tick = now; budget.events = 0; }
         budget.waiting.add(this);
         if (budget.events >= ModConfigs.COMMON.fashion.eventBudget.get() || budget.waiting.iterator().next() != this) return;
         budget.waiting.remove(this);
         budget.events++;
-        if (now >= nextObservation) {
+        if (observeFashion && now >= nextObservation) {
             nextObservation = now + ModConfigs.COMMON.fashion.observationTicks.get() + citizen.getRandom().nextInt(100);
             observe(level, now);
         } else {

@@ -60,7 +60,7 @@ public final class CitizenIntentController {
     public boolean request(CitizenIntent intent) {
         if (!(citizen.level() instanceof ServerLevel level) || citizen.isRemoved() || citizen.onCreateSeat() || citizen.isNoAi()) return false;
         var manager = CitizenPopulationManager.get(level);
-        if (intent.source() == CitizenIntent.Source.FASHION && (citizen.citizenState().fashion().forceFashion()
+        if (intent.source() == CitizenIntent.Source.FASHION && (!citizen.shopping().permitsFashionIntent()
                 || CitizenActivityScheduler.get(level).state(citizen) == CitizenActivityScheduler.State.THROTTLED)) return false;
         if (intent.source() != CitizenIntent.Source.PLAYER && manager.reserved(citizen.getUUID())
                 && intent.source() != CitizenIntent.Source.GAUGE_TRANSFER) return false;

@@ -6,11 +6,7 @@ import com.rexhub.createapparel.fashion.FashionEvaluator;
 import com.rexhub.createapparel.fashion.PurchasedRegisterRef;
 import com.rexhub.createapparel.garment.GarmentItem;
 import com.simibubi.create.content.logistics.BigItemStack;
-import com.simibubi.create.content.logistics.box.PackageEntity;
 import com.simibubi.create.content.logistics.box.PackageItem;
-import com.simibubi.create.content.logistics.depot.DepotBehaviour;
-import com.simibubi.create.content.logistics.depot.DepotBlockEntity;
-import com.simibubi.create.content.logistics.packager.PackagerBlockEntity;
 import com.simibubi.create.content.logistics.stockTicker.PackageOrder;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ItemParticleOption;
@@ -22,8 +18,6 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.UseAnim;
-import net.minecraft.world.level.ClipContext;
-import net.minecraft.world.phys.*;
 import net.minecraftforge.items.ItemStackHandler;
 import java.util.*;
 
@@ -31,11 +25,12 @@ final class Delivery {
     private CompoundTag receipt = new CompoundTag();
     private List<BigItemStack> remaining = List.of();
     private final ItemStackHandler inventory = new ItemStackHandler(9);
-    private ItemStack previous = ItemStack.EMPTY;
-    private int wait, eating, delay, settled;
+    private ItemStack pending = ItemStack.EMPTY, meal = ItemStack.EMPTY;
+    private int wait, eating, opening;
+    private boolean lockedAtPickup;
     private boolean success;
     private String failure = "";
-    private Pickup candidate;
+    private final DeliverySearch search = new DeliverySearch(this);
 
     void begin(Citizen buyer, Offer offer, UUID transaction, int order, Currency currency, long amount) {
         receipt = offer.source().save();
@@ -48,9 +43,8 @@ final class Delivery {
         receipt.put("Goods", new PackageOrder(offer.goods()).write());
         remaining = PackageOrder.read(receipt.getCompound("Goods")).stacks();
         wait = ModConfigs.SERVER.economy.waitTicks.get();
-        delay = Math.floorMod(buyer.getId(), ModConfigs.SERVER.economy.searchInterval.get());
-        eating = settled = 0;
-        candidate = null;
+        clear();
+        search.reset(buyer.getId());
         failure = "";
         success = false;
     }
@@ -62,69 +56,12 @@ final class Delivery {
         return "order=" + receipt.getInt("Order") + " confirmed=" + receipt.getBoolean("Confirmed") + " wait=" + wait + " eating=" + eating;
     }
 
-    private record Pickup(BlockPos pos, Vec3 point, Object holder, ItemStack box) {
-        boolean same(Pickup other) {
-            return holder == other.holder && point.distanceToSqr(other.point) < 0.0001 && ItemStack.matches(box, other.box);
-        }
-        ItemStack take() {
-            if (holder instanceof PackagerBlockEntity machine)
-                return machine.inventory.extractItem(0, 1, false);
-            if (holder instanceof DepotBlockEntity depot) {
-                depot.getBehaviour(DepotBehaviour.TYPE).removeHeldItem();
-                depot.notifyUpdate();
-            } else if (holder instanceof PackageEntity entity) entity.discard();
-            else return ItemStack.EMPTY;
-            return box;
-        }
-    }
-
-    private boolean mine(ItemStack box) {
+    boolean mine(ItemStack box) {
         if (box.isEmpty() || box.getCount() != 1 || !PackageItem.isPackage(box) || PackageItem.getOrderId(box) != receipt.getInt("Order")) return false;
         var tag = box.getTag();
         return tag != null && tag.hasUUID(CitizenCheckout.TRANSACTION)
                 && receipt.getUUID(CitizenCheckout.TRANSACTION).equals(tag.getUUID(CitizenCheckout.TRANSACTION))
                 && CitizenCheckout.subtract(remaining, CitizenCheckout.contents(box, remaining)) != null;
-    }
-
-    @javax.annotation.Nullable
-    private Pickup locate(ServerLevel level, BlockPos pos, Object holder) {
-        if (!Offer.loaded(level, pos)) return null;
-        if (holder instanceof PackageEntity entity) {
-            if (!entity.isAlive() || !entity.onGround() || entity.isPassenger() || entity.getDeltaMovement().horizontalDistanceSqr() > .0001
-                    || !entity.blockPosition().equals(pos) || !mine(entity.getBox())) return null;
-            return new Pickup(pos, entity.position(), entity, entity.getBox().copy());
-        }
-        var block = level.getBlockEntity(pos);
-        if (block instanceof PackagerBlockEntity machine && machine.animationTicks == 0 && !machine.animationInward
-                && mine(machine.heldBox)) return new Pickup(pos, Vec3.atCenterOf(pos), machine, machine.heldBox.copy());
-        if (block instanceof DepotBlockEntity depot && mine(depot.getHeldItem()))
-            return new Pickup(pos, Vec3.atCenterOf(pos).add(0, .45, 0), depot, depot.getHeldItem().copy());
-        return null;
-    }
-
-    @javax.annotation.Nullable
-    private Pickup search(ServerLevel level, BlockPos center) {
-        int radius = ModConfigs.SERVER.economy.searchRadius.get();
-        int height = ModConfigs.SERVER.economy.searchHeight.get();
-        var point = Vec3.atCenterOf(center);
-        var positions = com.rexhub.createapparel.fashion.FashionWorldIndex.get(level).outputs(point, radius + height);
-        for (var pos : positions) {
-            if (Math.abs(pos.getY() - center.getY()) > height || horizontalSquared(center, pos) > radius * radius) continue;
-            var result = locate(level, pos, null);
-            if (result != null) return result;
-        }
-        for (var box : level.getEntitiesOfClass(PackageEntity.class, new AABB(center).inflate(radius, height, radius))) {
-            var pos = box.blockPosition();
-            if (Math.abs(pos.getY() - center.getY()) > height || horizontalSquared(center, pos) > radius * radius) continue;
-            var result = locate(level, pos, box);
-            if (result != null) return result;
-        }
-        return null;
-    }
-
-    private static int horizontalSquared(BlockPos center, BlockPos pos) {
-        int x = pos.getX() - center.getX(), z = pos.getZ() - center.getZ();
-        return x * x + z * z;
     }
 
     boolean tick(Citizen citizen, CitizenShopping shopping) {
@@ -133,6 +70,15 @@ final class Delivery {
                 !receipt.hasUUID(CitizenCheckout.TRANSACTION)) { failure = "invalid receipt"; return true; }
         if (!level.dimension().location().toString().equals(receipt.getString("Dimension"))) return false;
         if (eating > 0) return eat(citizen, level);
+        if (opening > 0) {
+            citizen.getNavigation().stop();
+            if (citizen.shoppingVisual().item().isEmpty()) showPackage(citizen);
+            if (--opening > 0) return false;
+            citizen.showShoppingVisual(ShoppingVisual.NONE);
+            var box = pending;
+            pending = ItemStack.EMPTY;
+            return open(citizen, box);
+        }
         var center = BlockPos.of(receipt.getLong("Ticker"));
         if (!Offer.loaded(level, center)) return false;
         if (--wait < 0) {
@@ -140,31 +86,21 @@ final class Delivery {
             clear();
             return true;
         }
-        if (candidate == null) {
-            if (--delay > 0) return false;
-            delay = ModConfigs.SERVER.economy.searchInterval.get();
-            candidate = search(level, center);
-            settled = 0;
-            return false;
-        }
-        var current = locate(level, candidate.pos, candidate.holder);
-        if (current == null || !candidate.same(current)) {
-            candidate = null;
-            if (citizen.intents().active() != null && citizen.intents().active().source() ==
-                    com.rexhub.createapparel.citizen.population.CitizenIntent.Source.FASHION) citizen.intents().cancel();
-            return false;
-        }
-        if (++settled < 20) return false;
-        if (citizen.distanceToSqr(current.point) > 4) {
-            if (citizen.intents().active() == null && settled % 20 == 0) shopping.move(Vec3.atBottomCenterOf(current.pos));
-            return false;
-        }
-        var hit = level.clip(new ClipContext(citizen.getEyePosition(), current.point, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, citizen));
-        if (hit.getType() != HitResult.Type.MISS && !hit.getBlockPos().equals(current.pos)) return false;
-        var actual = current.take();
-        candidate = null;
+        var actual = search.tick(citizen, shopping, center, wait);
         if (!mine(actual)) return false;
-        citizen.swing(InteractionHand.MAIN_HAND);
+        pending = actual;
+        lockedAtPickup = citizen.citizenState().fashion().forceFashion();
+        opening = 15;
+        showPackage(citizen);
+        return false;
+    }
+
+    private void showPackage(Citizen citizen) {
+        citizen.showShoppingVisual(ShoppingVisual.of(pending, ShoppingVisual.Motion.CARRY, 0));
+    }
+
+    private boolean open(Citizen citizen, ItemStack actual) {
+        if (!mine(actual)) { failure = "invalid package"; clear(); return true; }
         var contents = CitizenCheckout.contents(actual, remaining);
         remaining = Objects.requireNonNull(CitizenCheckout.subtract(remaining, contents));
         for (var entry : contents) {
@@ -172,7 +108,7 @@ final class Delivery {
             if (stack.getItem() instanceof GarmentItem) {
                 var state = citizen.citizenState();
                 var definition = state.loadout().definition(stack).orElse(null);
-                if (definition != null && FashionEvaluator.eligible(citizen, stack, definition.defaultSlot())) {
+                if (!lockedAtPickup && definition != null && FashionEvaluator.eligible(citizen, stack, definition.defaultSlot())) {
                     var slot = definition.defaultSlot();
                     state.loadout().setStackInSlot(slot.ordinal(), stack.copyWithCount(1));
                     state.fashion().purchased(slot, Objects.requireNonNull(PurchasedRegisterRef.load(receipt)));
@@ -183,67 +119,79 @@ final class Delivery {
             }
         }
         if (!remaining.isEmpty()) return false;
-        if (!receipt.getBoolean("Confirmed")) {
-            Sales.record(level, center, receipt.getLong("Paid"));
-            confirm();
-        }
         if (!inventory.getStackInSlot(0).isEmpty()) {
-            previous = citizen.getMainHandItem().copy();
-            citizen.setItemInHand(InteractionHand.MAIN_HAND, inventory.extractItem(0, 1, false));
-            eating = 40;
+            meal = inventory.extractItem(0, 1, false);
+            eating = ShoppingVisual.MEAL_TICKS;
+            showMeal(citizen);
             return false;
         }
         success = true;
         return true;
     }
 
+    private void showMeal(Citizen citizen) {
+        var motion = meal.getUseAnimation() == UseAnim.DRINK ? ShoppingVisual.Motion.DRINK : ShoppingVisual.Motion.EAT;
+        citizen.showShoppingVisual(ShoppingVisual.of(meal, motion, citizen.level().getGameTime() + eating));
+    }
+
     private boolean eat(Citizen citizen, ServerLevel level) {
         citizen.getNavigation().stop();
-        var food = citizen.getMainHandItem();
-        if (eating % 5 == 0 && !food.isEmpty()) {
-            boolean drink = food.getUseAnimation() == UseAnim.DRINK;
+        if (citizen.shoppingVisual().item().isEmpty()) showMeal(citizen);
+        var visual = citizen.shoppingVisual();
+        if (eating % 5 == 0 && !visual.item().isEmpty()) {
+            boolean drink = visual.motion() == ShoppingVisual.Motion.DRINK;
             level.playSound(null, citizen.blockPosition(), drink ? SoundEvents.GENERIC_DRINK : SoundEvents.GENERIC_EAT, SoundSource.NEUTRAL, .45f, 1);
             var point = citizen.getEyePosition().add(citizen.getLookAngle().scale(.25));
-            level.sendParticles(new ItemParticleOption(ParticleTypes.ITEM, food), point.x, point.y - .15, point.z, 5, .08, .05, .08, .02);
-            citizen.swing(InteractionHand.MAIN_HAND);
+            level.sendParticles(new ItemParticleOption(ParticleTypes.ITEM, visual.item()), point.x, point.y - .15, point.z, 5, .08, .05, .08, .02);
         }
         if (--eating > 0) return false;
-        citizen.setItemInHand(InteractionHand.MAIN_HAND, previous);
-        previous = ItemStack.EMPTY;
+        citizen.showShoppingVisual(ShoppingVisual.NONE);
         clear();
         success = true;
         return true;
     }
 
-    void dying(Citizen citizen) {
-        if (eating > 0) citizen.setItemInHand(InteractionHand.MAIN_HAND, previous);
-        clear();
-    }
-
-    private void clear() {
+    void clear() {
+        pending = meal = ItemStack.EMPTY;
+        opening = eating = 0;
         for (int i = 0; i < inventory.getSlots(); i++) inventory.setStackInSlot(i, ItemStack.EMPTY);
-        candidate = null;
+        search.reset(0);
     }
 
     CompoundTag save() {
         var tag = receipt.copy();
         tag.put("Remaining", new PackageOrder(remaining).write());
         tag.put("Inventory", inventory.serializeNBT());
-        tag.put("Previous", previous.save(new CompoundTag()));
+        tag.put("PendingBox", pending.save(new CompoundTag()));
+        tag.putInt("Opening", opening);
+        tag.putBoolean("LockedAtPickup", lockedAtPickup);
+        tag.put("Meal", meal.save(new CompoundTag()));
         tag.putInt("Wait", wait);
         tag.putInt("Eating", eating);
         return tag;
     }
 
-    void load(CompoundTag tag) {
+    void load(Citizen citizen, CompoundTag tag) {
         receipt = tag.copy();
         remaining = PackageOrder.read(tag.getCompound("Remaining")).stacks();
         var storage = tag.getCompound("Inventory").copy();
         storage.putInt("Size", 9);
         inventory.deserializeNBT(storage);
-        previous = ItemStack.of(tag.getCompound("Previous"));
+        pending = ItemStack.of(tag.getCompound("PendingBox"));
+        opening = tag.getInt("Opening");
+        lockedAtPickup = tag.getBoolean("LockedAtPickup");
+        meal = ItemStack.of(tag.getCompound("Meal"));
         wait = tag.getInt("Wait");
         eating = tag.getInt("Eating");
-        candidate = null;
+        if (eating > 0 && !tag.contains("Meal") && tag.contains("Previous")) {
+            // Older saves temporarily replaced the actual main hand during meals.
+            meal = citizen.getMainHandItem();
+            citizen.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.of(tag.getCompound("Previous")));
+        }
+        for (String key : List.of("Remaining", "Inventory", "PendingBox", "Opening", "LockedAtPickup", "Meal", "Previous", "Wait", "Eating"))
+            receipt.remove(key);
+        success = false;
+        failure = "";
+        search.reset(citizen.getId());
     }
 }

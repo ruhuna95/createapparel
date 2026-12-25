@@ -78,9 +78,7 @@ public record CitizenActionPacket(int containerId, int entityId, @Nullable Actio
             if (menu.tab() != CitizenMenu.Tab.GARMENT || !category.isEmpty() || index != 0
                     || !value.equals("true") && !value.equals("false")) return;
             menu.citizen().citizenState().fashion().setForceFashion(Boolean.parseBoolean(value));
-            if (Boolean.parseBoolean(value) && menu.citizen().intents().active() != null
-                    && menu.citizen().intents().active().source() == com.rexhub.createapparel.citizen.population.CitizenIntent.Source.FASHION)
-                menu.citizen().intents().cancel();
+            menu.citizen().shopping().enforceFashionLock();
             menu.citizen().syncState(); return;
         }
         if (action == Action.STYLE) {

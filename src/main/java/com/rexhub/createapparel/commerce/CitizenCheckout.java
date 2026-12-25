@@ -102,6 +102,7 @@ public final class CitizenCheckout {
         ServerLevel level = (ServerLevel) citizen.level();
         var ticker = offer.station(level).orElse(null);
         if (ticker == null || ACTIVE.get() != null || offer.amount() < 1 || offer.goods().isEmpty()) return false;
+        if (citizen.citizenState().fashion().forceFashion() && offer.containsGarment()) return false;
         var currency = Currency.current();
         citizen.wallet().currency(currency);
         long price = currency.value(offer.payment(), offer.amount());
@@ -136,16 +137,14 @@ public final class CitizenCheckout {
         }
         UUID id = UUID.randomUUID();
         citizen.wallet().set(citizen.wallet().balance() - price);
+        Sales.record(level, offer.ticker(), price);
         delivery.begin(citizen, offer, id, number, currency, price);
         var dispatch = new Dispatch(id, number, new ArrayList<>(offer.goods()));
         ACTIVE.set(dispatch);
         try {
             LogisticsManager.performPackageRequests(requests);
             ticker.notifyUpdate();
-            if (dispatch.outstanding.isEmpty()) {
-                Sales.record(level, offer.ticker(), price);
-                delivery.confirm();
-            }
+            if (dispatch.outstanding.isEmpty()) delivery.confirm();
         } catch (RuntimeException e) {
             com.mojang.logging.LogUtils.getLogger().error("Uncertain dispatch {} order {}", id, number, e);
         } finally {

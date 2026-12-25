@@ -4,6 +4,7 @@ import com.rexhub.createapparel.citizen.CitizenOutfitPreset;
 import com.rexhub.createapparel.citizen.CitizenBehaviorGoal;
 import com.rexhub.createapparel.citizen.CitizenNavigation;
 import com.rexhub.createapparel.citizen.CitizenLookController;
+import com.rexhub.createapparel.commerce.ShoppingVisual;
 import com.mojang.serialization.Dynamic;
 import net.minecraft.world.entity.ai.Brain;
 import net.minecraft.nbt.CompoundTag;
@@ -24,6 +25,9 @@ public final class Citizen extends PathfinderMob {
             SynchedEntityData.defineId(Citizen.class, EntityDataSerializers.COMPOUND_TAG);
     private static final EntityDataAccessor<Boolean> DATA_STANDING_ON_TRANSPORT =
             SynchedEntityData.defineId(Citizen.class, EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<CompoundTag> DATA_SHOPPING_VISUAL =
+            SynchedEntityData.defineId(Citizen.class, EntityDataSerializers.COMPOUND_TAG);
+    private ShoppingVisual shoppingVisual = ShoppingVisual.NONE;
     private final CitizenState citizenState = new CitizenState();
     private final com.rexhub.createapparel.citizen.CitizenInteractionController interaction =
             new com.rexhub.createapparel.citizen.CitizenInteractionController(this);
@@ -53,6 +57,12 @@ public final class Citizen extends PathfinderMob {
     }
 
     public CitizenState citizenState() { return citizenState; }
+    public ShoppingVisual shoppingVisual() { return shoppingVisual; }
+
+    public void showShoppingVisual(ShoppingVisual visual) {
+        if (visual != shoppingVisual) entityData.set(DATA_SHOPPING_VISUAL, visual.save());
+    }
+
     public boolean standingOnTransport() { return entityData.get(DATA_STANDING_ON_TRANSPORT); }
     public void setStandingOnTransport(boolean standing) { entityData.set(DATA_STANDING_ON_TRANSPORT, standing); }
     public com.rexhub.createapparel.citizen.CitizenInteractionController interaction() { return interaction; }
@@ -131,11 +141,13 @@ public final class Citizen extends PathfinderMob {
         super.defineSynchedData();
         entityData.define(DATA_STATE, new CompoundTag());
         entityData.define(DATA_STANDING_ON_TRANSPORT, false);
+        entityData.define(DATA_SHOPPING_VISUAL, new CompoundTag());
     }
 
     @Override
     public void onSyncedDataUpdated(EntityDataAccessor<?> key) {
         super.onSyncedDataUpdated(key);
+        if (DATA_SHOPPING_VISUAL.equals(key)) shoppingVisual = ShoppingVisual.read(entityData.get(DATA_SHOPPING_VISUAL));
         if (DATA_STATE.equals(key) && level().isClientSide && citizenState != null) {
             citizenState.deserializeNBT(entityData.get(DATA_STATE));
             refreshAgeDimensions();
@@ -228,7 +240,10 @@ public final class Citizen extends PathfinderMob {
                 interaction.tick();
             }
             super.tick();
-            if (!level().isClientSide && (interaction.active() || wasSeated)) return;
+            if (!level().isClientSide && (interaction.active() || wasSeated)) {
+                showShoppingVisual(ShoppingVisual.NONE);
+                return;
+            }
             if (!level().isClientSide) { intents.tick(); fashionController.tick(); }
             var behavior = citizenState.behavior();
             if (routeMovement.hasDestination()) return;
