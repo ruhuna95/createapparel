@@ -69,7 +69,6 @@ final class Delivery {
         var level = (ServerLevel) citizen.level();
         if (!receipt.hasUUID("Buyer") || !receipt.getUUID("Buyer").equals(citizen.getUUID()) ||
                 !receipt.hasUUID(CitizenCheckout.TRANSACTION)) return fail("invalid receipt");
-        if (!level.dimension().location().toString().equals(receipt.getString("Dimension"))) return false;
         if (eating > 0) return eat(citizen, level);
         if (opening > 0) {
             citizen.getNavigation().stop();
@@ -80,8 +79,9 @@ final class Delivery {
             pending = ItemStack.EMPTY;
             return open(citizen, box);
         }
-        var center = BlockPos.of(receipt.getLong("Ticker"));
-        if (!Offer.loaded(level, center)) {
+        var center = level.dimension().location().toString().equals(receipt.getString("Dimension"))
+                ? BlockPos.of(receipt.getLong("Ticker")) : null;
+        if (center == null || !Offer.loaded(level, center)) {
             if (--unloadedWait > 0) return false;
             return fail("store unloaded timeout");
         }

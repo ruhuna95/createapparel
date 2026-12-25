@@ -50,6 +50,15 @@ import java.util.UUID;
 public final class CommerceGameTests {
     @GameTest(template = "release_retail", batch = "commerce", timeoutTicks = 220)
     public static void citizenPaymentDispatchAndPickupUseOneRealOrder(GameTestHelper helper) {
+        runCitizenOrder(helper, false);
+    }
+
+    @GameTest(template = "release_retail", batch = "commerce")
+    public static void dimensionTimeoutKeepsPaymentSaleAndUnclaimedBag(GameTestHelper helper) {
+        runCitizenOrder(helper, true);
+    }
+
+    private static void runCitizenOrder(GameTestHelper helper, boolean leaveDimension) {
         var level = helper.getLevel();
         var pos = helper.absolutePos(new BlockPos(5, 2, 5));
         level.setBlockAndUpdate(pos.north(), Blocks.CHEST.defaultBlockState());
@@ -130,6 +139,15 @@ public final class CommerceGameTests {
             helper.assertTrue(chest.getItem(0).getCount() == 3 && machine.heldBox.getItem() instanceof ShoppingBags.Bag, "Packed two");
             helper.assertTrue(delivery.save().getBoolean("Confirmed"), "Dispatch confirmed");
             helper.assertTrue(economy.total() == 3, "Sale already recorded before pickup");
+            if (leaveDimension) {
+                var bag = machine.heldBox.copy();
+                CitizenShoppingGameTests.checkDimensionTimeout(helper, buyer, offer, delivery);
+                helper.assertTrue(economy.total() == 3 && payments.getStackInSlot(0).getCount() == 3
+                        && chest.getItem(0).getCount() == 3 && ItemStack.matches(bag, machine.heldBox),
+                        "Timeout preserves the sale, payment and original parcel");
+                helper.succeed();
+                return;
+            }
             var unconfirmed = delivery.save();
             unconfirmed.remove("Confirmed");
             restored.load(buyer, unconfirmed);
@@ -395,10 +413,14 @@ public final class CommerceGameTests {
 
     static com.simibubi.create.content.logistics.packager.PackagerBlockEntity packageAt(
             GameTestHelper helper, BlockPos pos, UUID transaction, int index) {
+        return packageAt(helper, pos, transaction, index, PackageItem.containing(List.of(new ItemStack(Items.POTION))));
+    }
+
+    static com.simibubi.create.content.logistics.packager.PackagerBlockEntity packageAt(
+            GameTestHelper helper, BlockPos pos, UUID transaction, int index, ItemStack box) {
         var level = helper.getLevel();
         level.setBlockAndUpdate(pos, AllBlocks.PACKAGER.getDefaultState());
         var machine = (com.simibubi.create.content.logistics.packager.PackagerBlockEntity) level.getBlockEntity(pos);
-        var box = PackageItem.containing(List.of(new ItemStack(Items.POTION)));
         PackageItem.setOrder(box, 123, 0, true, index, index == 1, null);
         box.getOrCreateTag().putUUID(CitizenCheckout.TRANSACTION, transaction);
         machine.animationInward = false;

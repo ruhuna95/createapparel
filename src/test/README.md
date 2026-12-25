@@ -162,6 +162,8 @@ JEI有効の`runFashionTestClient`はCreate標準デプロイヤーでの写真U
 
 `CitizenShoppingGameTests` は収入日と貯金期限、同じ荷物への別方向からの接近、探索待ちと停滞、受取期限の保存と解除を検査する。店舗のロード状態は保存した注文の参照先をロード済み座標と未ロード座標で切り替えて再現する。`commerce_pickup` バッチでは最寄りの接近地点を壁で囲み、実際の経路探索で別方向から回収する。
 
+ディメンション移動の検査では、オーバーワールドとネザーのCitizen間で `restoreFrom` を使って注文を引き継ぐ。別ディメンションの同座標にある荷物の無視、店舗未ロードと共通の累積期限、帰還後の受取、小包・紙袋の開封と飲食の継続を確認する。`CommerceGameTests` では実際の決済後に期限を迎えても入金・売上・未回収の紙袋が維持されることを検査する。
+
 Create: Numismatics 1.1.0 Forgeを追加する場合は検証用JARを`run/commerce/dependencies/numismatics-1.1.0.jar`に置き、`-PnumismaticsEnabled=true`を付ける。Destroyは従来の`-PdestroyEnabled=true`を併用できる。
 
 `runFashionTestClient` の `build/commerce-citizen-shopping.png` は、追跡開始時に表示情報を受け取った市民の比較用画像。左から買い物リストの携行、受け渡し、紙袋、小包、食事、飲用の順で、長袖と手持ちの位置を確認する。

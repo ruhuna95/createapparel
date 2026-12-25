@@ -8,6 +8,7 @@ import com.rexhub.createapparel.entity.Citizen;
 import com.rexhub.createapparel.fashion.PurchasedRegisterRef;
 import com.rexhub.createapparel.init.ModEntities;
 import com.simibubi.create.content.logistics.BigItemStack;
+import com.simibubi.create.content.logistics.box.PackageItem;
 import com.simibubi.create.content.logistics.stockTicker.PackageOrder;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -18,6 +19,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.vehicle.Boat;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.gametest.GameTestHolder;
@@ -25,6 +27,7 @@ import net.minecraftforge.gametest.PrefixGameTestTemplate;
 
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
 @GameTestHolder(CreateApparel.MOD_ID)
@@ -38,8 +41,12 @@ public final class CitizenShoppingGameTests {
     }
 
     private static Offer offer(ServerLevel level, BlockPos center) {
+        return offer(level, center, new ItemStack(Items.POTION));
+    }
+
+    private static Offer offer(ServerLevel level, BlockPos center, ItemStack product) {
         var origin = new PurchasedRegisterRef(UUID.randomUUID(), UUID.randomUUID(), 0, level.dimension().location(), center);
-        return new Offer(origin, UUID.randomUUID(), center, "Shop", List.of(new BigItemStack(new ItemStack(Items.POTION), 1)),
+        return new Offer(origin, UUID.randomUUID(), center, "Shop", List.of(new BigItemStack(product, 1)),
                 new ItemStack(Currency.current().baseItem()), 1);
     }
 
@@ -54,10 +61,14 @@ public final class CitizenShoppingGameTests {
     }
 
     private static CompoundTag paid(Citizen buyer, Offer offer, UUID transaction) {
-        var tag = saving(offer);
         var delivery = new Delivery();
         delivery.begin(buyer, offer, transaction, 123, Currency.current(), 1);
         delivery.confirm();
+        return paid(offer, delivery);
+    }
+
+    private static CompoundTag paid(Offer offer, Delivery delivery) {
+        var tag = saving(offer);
         tag.putString("Step", "DELIVERY");
         tag.put("Delivery", delivery.save());
         return tag;
@@ -114,6 +125,112 @@ public final class CitizenShoppingGameTests {
         var receipt = shopping.save().getCompound("Delivery");
         helper.assertTrue(receipt.getInt("Wait") == loaded && receipt.getInt("UnloadedWait") == unloaded,
                 "Unexpected delivery clocks: " + shopping.status());
+    }
+
+    private static Citizen transfer(Citizen buyer, ServerLevel destination) {
+        CitizenActivityScheduler.get((ServerLevel) buyer.level()).remove(buyer.getUUID());
+        var moved = ModEntities.CITIZEN.get().create(destination);
+        moved.restoreFrom(buyer);
+        CitizenActivityScheduler.get(destination).forceActive(moved, CitizenActivityScheduler.Reason.INTERACTION, 100);
+        return moved;
+    }
+
+    static void checkDimensionTimeout(GameTestHelper helper, Citizen buyer, Offer offer, Delivery delivery) {
+        var level = helper.getLevel();
+        var nether = Objects.requireNonNull(level.getServer().getLevel(Level.NETHER));
+        buyer.shopping().load(paid(offer, delivery));
+        var away = transfer(buyer, nether);
+        for (int i = 0; i < 2000; i++) away.shopping().tick();
+        assertWait(helper, away.shopping(), 1200, 4000);
+        away.shopping().load(away.shopping().save());
+        var back = transfer(away, level);
+        back.shopping().tick();
+        assertWait(helper, back.shopping(), 1199, 4000);
+        away = transfer(back, nether);
+        for (int i = 0; i < 3999; i++) away.shopping().tick();
+        assertWait(helper, away.shopping(), 1199, 1);
+        away.shopping().tick();
+        helper.assertTrue(away.shopping().idle() && !away.shopping().save().contains("Delivery")
+                        && away.shopping().status().contains("store unloaded timeout") && away.wallet().balance() == 0
+                        && away.intents().active() == null && away.shoppingVisual().item().isEmpty(),
+                "Release buyer after 6000 cumulative ticks away without refund: " + away.shopping().status());
+        back = transfer(away, level);
+        back.shopping().tick();
+        helper.assertTrue(back.shopping().idle() && back.wallet().balance() == 0, "Do not resume an expired order");
+        CitizenActivityScheduler.get(level).remove(back.getUUID());
+    }
+
+    @GameTest(template = "release_retail", batch = "commerce")
+    public static void anotherDimensionSharesUnloadedTimeAndIgnoresLocalParcels(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var nether = Objects.requireNonNull(level.getServer().getLevel(Level.NETHER));
+        var pos = helper.absolutePos(new BlockPos(5, 3, 5));
+        var id = UUID.randomUUID();
+        var machine = CommerceGameTests.packageAt(helper, pos, id, 0);
+        var buyer = buyer(nether, pos.west());
+        var far = pos.east(16384);
+        buyer.shopping().load(paid(buyer, offer(nether, far), id));
+        buyer.shopping().tick();
+        assertWait(helper, buyer.shopping(), 1200, 5999);
+        var away = transfer(buyer, level);
+        var tag = away.shopping().save();
+        tag.getCompound("Delivery").putLong("Ticker", pos.asLong());
+        away.shopping().load(tag);
+        for (int i = 0; i < 60; i++) away.shopping().tick();
+        assertWait(helper, away.shopping(), 1200, 5939);
+        helper.assertTrue(!machine.heldBox.isEmpty() && away.intents().active() == null && !Offer.loaded(nether, far),
+                "Ignore matching parcels in the wrong dimension without loading the shop");
+        CitizenActivityScheduler.get(level).remove(away.getUUID());
+        helper.succeed();
+    }
+
+    @GameTest(template = "release_retail", batch = "commerce")
+    public static void resumePackagePickupAndDrinkAcrossDimensions(GameTestHelper helper) {
+        var potion = new ItemStack(Items.POTION);
+        checkTravelAfterPickup(helper, potion, PackageItem.containing(List.of(potion)), ShoppingVisual.Motion.DRINK);
+    }
+
+    @GameTest(template = "release_retail", batch = "commerce")
+    public static void resumeBagPickupAndEatAcrossDimensions(GameTestHelper helper) {
+        var apple = new ItemStack(Items.APPLE);
+        var bag = new ItemStack(ShoppingBags.ITEMS.get(0).get());
+        bag.setTag(PackageItem.containing(List.of(apple)).getTag());
+        checkTravelAfterPickup(helper, apple, bag, ShoppingVisual.Motion.EAT);
+    }
+
+    private static void checkTravelAfterPickup(GameTestHelper helper, ItemStack product, ItemStack box, ShoppingVisual.Motion motion) {
+        var level = helper.getLevel();
+        var nether = Objects.requireNonNull(level.getServer().getLevel(Level.NETHER));
+        var pos = helper.absolutePos(new BlockPos(5, 3, 5));
+        var id = UUID.randomUUID();
+        var packageItem = box.getItem();
+        var machine = CommerceGameTests.packageAt(helper, pos, id, 0, box);
+        var buyer = buyer(level, pos.west());
+        buyer.shopping().load(paid(buyer, offer(level, pos, product), id));
+        var away = transfer(buyer, nether);
+        away.shopping().tick();
+        var back = transfer(away, level);
+        for (int i = 0; i < 60 && !machine.heldBox.isEmpty(); i++) back.shopping().tick();
+        helper.assertTrue(machine.heldBox.isEmpty() && !back.shoppingVisual().item().isEmpty(), "Resume pickup on return");
+        int wait = back.shopping().save().getCompound("Delivery").getInt("Wait");
+        away = transfer(back, nether);
+        for (int i = 0; i < 14; i++) away.shopping().tick();
+        helper.assertTrue(away.shoppingVisual().motion() == ShoppingVisual.Motion.CARRY
+                && away.shoppingVisual().item().is(packageItem), "Restore the held package");
+        away.shopping().tick();
+        helper.assertTrue(away.shoppingVisual().motion() == motion
+                && away.shoppingVisual().item().is(product.getItem()), "Open the parcel away from the shop");
+        back = transfer(away, level);
+        back.shopping().tick();
+        away = transfer(back, nether);
+        for (int i = 0; i < 38; i++) away.shopping().tick();
+        assertWait(helper, away.shopping(), wait, 5999);
+        helper.assertTrue(away.shoppingVisual().motion() == motion, "Resume the meal after transfer");
+        away.shopping().tick();
+        helper.assertTrue(away.shopping().idle() && away.shopping().save().getString("Failure").isEmpty()
+                && away.shoppingVisual().item().isEmpty(), "Finish one meal after 40 ticks");
+        CitizenActivityScheduler.get(nether).remove(away.getUUID());
+        helper.succeed();
     }
 
     @GameTest(template = "release_retail", batch = "commerce")
