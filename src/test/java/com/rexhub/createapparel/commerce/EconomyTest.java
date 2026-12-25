@@ -16,6 +16,15 @@ class EconomyTest {
     private final Currency spur = new Currency("Spur", 8);
     private DistrictEconomy district() { return new DistrictEconomy(() -> {}, config); }
 
+    @Test void savingAndDeliveryDefaultsAreIndependent() {
+        assertEquals(7, config.savingDays.get());
+        assertEquals(1200, config.waitTicks.get());
+        assertEquals(6000, config.unloadedWaitTicks.get());
+        config.unloadedWaitTicks.set(100);
+        assertEquals(1200, config.waitTicks.get());
+        assertEquals(100, config.unloadedWaitTicks.get());
+    }
+
     @Test void promotionNeedsBothCriteriaAndGraceStartsOverAfterRecovery() {
         var district = district();
         district.update(0, true, 100, spur);

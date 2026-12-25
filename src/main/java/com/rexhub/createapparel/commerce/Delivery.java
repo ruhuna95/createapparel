@@ -26,13 +26,14 @@ final class Delivery {
     private List<BigItemStack> remaining = List.of();
     private final ItemStackHandler inventory = new ItemStackHandler(9);
     private ItemStack pending = ItemStack.EMPTY, meal = ItemStack.EMPTY;
-    private int wait, eating, opening;
+    private int wait, unloadedWait, eating, opening;
     private boolean lockedAtPickup;
     private boolean success;
     private String failure = "";
     private final DeliverySearch search = new DeliverySearch(this);
 
     void begin(Citizen buyer, Offer offer, UUID transaction, int order, Currency currency, long amount) {
+        clear(buyer.getId());
         receipt = offer.source().save();
         currency.save(receipt);
         receipt.putUUID("Buyer", buyer.getUUID());
@@ -43,8 +44,7 @@ final class Delivery {
         receipt.put("Goods", new PackageOrder(offer.goods()).write());
         remaining = PackageOrder.read(receipt.getCompound("Goods")).stacks();
         wait = ModConfigs.SERVER.economy.waitTicks.get();
-        clear();
-        search.reset(buyer.getId());
+        unloadedWait = ModConfigs.SERVER.economy.unloadedWaitTicks.get();
         failure = "";
         success = false;
     }
@@ -53,7 +53,8 @@ final class Delivery {
     boolean success() { return success; }
     String failure() { return failure; }
     String status() {
-        return "order=" + receipt.getInt("Order") + " confirmed=" + receipt.getBoolean("Confirmed") + " wait=" + wait + " eating=" + eating;
+        return "order=" + receipt.getInt("Order") + " confirmed=" + receipt.getBoolean("Confirmed")
+                + " wait=" + wait + " unloadedWait=" + unloadedWait + " eating=" + eating;
     }
 
     boolean mine(ItemStack box) {
@@ -67,7 +68,7 @@ final class Delivery {
     boolean tick(Citizen citizen, CitizenShopping shopping) {
         var level = (ServerLevel) citizen.level();
         if (!receipt.hasUUID("Buyer") || !receipt.getUUID("Buyer").equals(citizen.getUUID()) ||
-                !receipt.hasUUID(CitizenCheckout.TRANSACTION)) { failure = "invalid receipt"; return true; }
+                !receipt.hasUUID(CitizenCheckout.TRANSACTION)) return fail("invalid receipt");
         if (!level.dimension().location().toString().equals(receipt.getString("Dimension"))) return false;
         if (eating > 0) return eat(citizen, level);
         if (opening > 0) {
@@ -80,11 +81,12 @@ final class Delivery {
             return open(citizen, box);
         }
         var center = BlockPos.of(receipt.getLong("Ticker"));
-        if (!Offer.loaded(level, center)) return false;
+        if (!Offer.loaded(level, center)) {
+            if (--unloadedWait > 0) return false;
+            return fail("store unloaded timeout");
+        }
         if (--wait < 0) {
-            failure = receipt.getBoolean("Confirmed") ? "delivery timeout" : "dispatch uncertain";
-            clear();
-            return true;
+            return fail(receipt.getBoolean("Confirmed") ? "delivery timeout" : "dispatch uncertain");
         }
         var actual = search.tick(citizen, shopping, center, wait);
         if (!mine(actual)) return false;
@@ -100,7 +102,7 @@ final class Delivery {
     }
 
     private boolean open(Citizen citizen, ItemStack actual) {
-        if (!mine(actual)) { failure = "invalid package"; clear(); return true; }
+        if (!mine(actual)) return fail("invalid package");
         var contents = CitizenCheckout.contents(actual, remaining);
         remaining = Objects.requireNonNull(CitizenCheckout.subtract(remaining, contents));
         for (var entry : contents) {
@@ -125,8 +127,7 @@ final class Delivery {
             showMeal(citizen);
             return false;
         }
-        success = true;
-        return true;
+        return complete();
     }
 
     private void showMeal(Citizen citizen) {
@@ -146,16 +147,32 @@ final class Delivery {
         }
         if (--eating > 0) return false;
         citizen.showShoppingVisual(ShoppingVisual.NONE);
+        return complete();
+    }
+
+    private boolean complete() {
         clear();
         success = true;
         return true;
     }
 
-    void clear() {
+    private boolean fail(String reason) {
+        clear();
+        failure = reason;
+        return true;
+    }
+
+    void clear() { clear(0); }
+
+    private void clear(int stagger) {
+        receipt = new CompoundTag();
+        remaining = List.of();
+        wait = unloadedWait = 0;
+        lockedAtPickup = false;
         pending = meal = ItemStack.EMPTY;
         opening = eating = 0;
         for (int i = 0; i < inventory.getSlots(); i++) inventory.setStackInSlot(i, ItemStack.EMPTY);
-        search.reset(0);
+        search.reset(stagger);
     }
 
     CompoundTag save() {
@@ -167,6 +184,7 @@ final class Delivery {
         tag.putBoolean("LockedAtPickup", lockedAtPickup);
         tag.put("Meal", meal.save(new CompoundTag()));
         tag.putInt("Wait", wait);
+        tag.putInt("UnloadedWait", unloadedWait);
         tag.putInt("Eating", eating);
         return tag;
     }
@@ -182,13 +200,15 @@ final class Delivery {
         lockedAtPickup = tag.getBoolean("LockedAtPickup");
         meal = ItemStack.of(tag.getCompound("Meal"));
         wait = tag.getInt("Wait");
+        unloadedWait = tag.contains("UnloadedWait", CompoundTag.TAG_INT)
+                ? tag.getInt("UnloadedWait") : ModConfigs.SERVER.economy.unloadedWaitTicks.get();
         eating = tag.getInt("Eating");
         if (eating > 0 && !tag.contains("Meal") && tag.contains("Previous")) {
             // Older saves temporarily replaced the actual main hand during meals.
             meal = citizen.getMainHandItem();
             citizen.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.of(tag.getCompound("Previous")));
         }
-        for (String key : List.of("Remaining", "Inventory", "PendingBox", "Opening", "LockedAtPickup", "Meal", "Previous", "Wait", "Eating"))
+        for (String key : List.of("Remaining", "Inventory", "PendingBox", "Opening", "LockedAtPickup", "Meal", "Previous", "Wait", "UnloadedWait", "Eating"))
             receipt.remove(key);
         success = false;
         failure = "";

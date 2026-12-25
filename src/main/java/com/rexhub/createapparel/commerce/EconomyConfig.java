@@ -12,7 +12,8 @@ public final class EconomyConfig {
 
     public record Threshold(ForgeConfigSpec.IntValue population, ForgeConfigSpec.IntValue sales, ForgeConfigSpec.IntValue income) {}
     public final Threshold[] ranks = new Threshold[5];
-    public final ForgeConfigSpec.IntValue days, grace, walletDays, savingDays, missingDays, waitTicks, searchInterval, searchRadius, searchHeight;
+    public final ForgeConfigSpec.IntValue days, grace, walletDays, savingDays, missingDays;
+    public final ForgeConfigSpec.IntValue waitTicks, unloadedWaitTicks, searchInterval, searchRadius, searchHeight;
     public final ForgeConfigSpec.DoubleValue savingChance, premiumExponent;
 
     public EconomyConfig(ForgeConfigSpec.Builder builder) {
@@ -46,6 +47,7 @@ public final class EconomyConfig {
         savingChance = builder.defineInRange("generalSavingChance", .1, 0, 1);
         premiumExponent = builder.defineInRange("premiumExponent", 1.0, 0, 5);
         waitTicks = builder.defineInRange("deliveryWaitTicks", 1200, 20, 72000);
+        unloadedWaitTicks = builder.defineInRange("deliveryUnloadedWaitTicks", 6000, 20, 72000);
         searchInterval = builder.defineInRange("searchInterval", 20, 1, 200);
         searchRadius = builder.defineInRange("searchRadius", 8, 1, 32);
         searchHeight = builder.defineInRange("searchHeight", 3, 1, 16);
