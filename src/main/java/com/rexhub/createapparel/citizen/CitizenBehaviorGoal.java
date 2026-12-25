@@ -44,7 +44,7 @@ public final class CitizenBehaviorGoal extends Goal {
     }
 
     @Override
-    public boolean canUse() { return !citizen.level().isClientSide && (citizen.citizenState().behavior().mode().moves() || citizen.routeMovement().hasDestination()); }
+    public boolean canUse() { return !citizen.onCreateSeat() && !citizen.level().isClientSide && (citizen.citizenState().behavior().mode().moves() || citizen.routeMovement().hasDestination()); }
 
     @Override
     public boolean canContinueToUse() { return canUse(); }
@@ -78,6 +78,7 @@ public final class CitizenBehaviorGoal extends Goal {
             }
             if (pathDelay > 0) pathDelay--;
             if (teleportDelay > 0) teleportDelay--;
+            if (citizen.shopping().busy() && !citizen.routeMovement().hasDestination()) { citizen.getNavigation().stop(); return; }
             if (state.mode() == CitizenBehaviorMode.WALK || citizen.routeMovement().hasDestination()) citizen.routeMovement().tick();
             else if (state.mode() == CitizenBehaviorMode.FOLLOW) follow(state);
             else if (state.mode() == CitizenBehaviorMode.WANDER) wander(state);

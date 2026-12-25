@@ -22,7 +22,9 @@ public final class ItemGuideGameTests {
         for (var item : ModRegistries.ITEMS.getEntries()) {
             var guide = ItemGuide.forItem(item.get());
             used.add(guide);
-            helper.assertTrue(!guide.hasPonder() || !guide.hasDetails(), "Ponder replaces Shift details: " + item.getId());
+            boolean dualUse = guide == ItemGuide.RACK || guide == ItemGuide.CLIP_RACK || guide == ItemGuide.MANNEQUIN;
+            helper.assertTrue((guide.hasPonder() && guide.hasDetails()) == dualUse,
+                    "Only dual-use displays keep the normal Shift guide alongside the shop Ponder: " + item.getId());
         }
         helper.assertTrue(used.equals(EnumSet.allOf(ItemGuide.class)), "Every registered item and every guide topic is covered");
         helper.assertTrue(ItemGuide.forItem(ModItems.SMART_PHONE.get()) == ItemGuide.PHONE, "Phone guide");

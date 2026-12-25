@@ -37,8 +37,7 @@ public final class GarmentCreativePresetsGameTests {
                 "Tools precede the existing machinery group");
         int lastMirror = entries.indexOf(com.rexhub.createapparel.init.ModMirrors.ITEMS
                 .get(com.rexhub.createapparel.init.ModMirrors.WARPED_MIRRORED_DOOR).get());
-        helper.assertTrue(lastMirror > 3 && entries.subList(lastMirror + 1, lastMirror + 9).equals(java.util.List.of(
-                        com.rexhub.createapparel.fashion.FashionRegistries.CASH_REGISTER_ITEM.get(),
+        helper.assertTrue(lastMirror > 3 && entries.subList(lastMirror + 1, lastMirror + 8).equals(java.util.List.of(
                         com.rexhub.createapparel.advertisement.AdvertisementRegistries.SIGNAGE_BROADCASTER_ITEM.get(),
                         com.rexhub.createapparel.advertisement.AdvertisementRegistries.POSTER_ITEM.get(),
                         com.rexhub.createapparel.advertisement.AdvertisementRegistries.BILLBOARD_PANEL_ITEM.get(),

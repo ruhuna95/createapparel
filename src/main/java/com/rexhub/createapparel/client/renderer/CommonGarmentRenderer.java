@@ -157,7 +157,12 @@ public final class CommonGarmentRenderer {
     public static void renderPreview(ResolvedGarment garment, PoseStack poseStack,
                                      MultiBufferSource buffer, int packedLight, int packedOverlay) {
         var geometry = FlatGarmentGeometry.cached(garment.parts().stream().map(ResolvedPart::model).toList());
-        renderCentered(garment, new Vec3(0, 0, 0), geometry.originalBounds().center(), 1,
+        renderPreview(garment, geometry.originalBounds().center(), poseStack, buffer, packedLight, packedOverlay);
+    }
+
+    public static void renderPreview(ResolvedGarment garment, Vec3 center, PoseStack poseStack,
+                                     MultiBufferSource buffer, int packedLight, int packedOverlay) {
+        renderCentered(garment, new Vec3(0, 0, 0), center, 1,
                 poseStack, buffer, packedLight, packedOverlay, PreviewRenderType::garment, PreviewRenderType::translucentGarment);
     }
 

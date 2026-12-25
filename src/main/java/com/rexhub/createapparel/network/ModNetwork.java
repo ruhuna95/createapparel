@@ -1,6 +1,8 @@
 package com.rexhub.createapparel.network;
 
 import com.rexhub.createapparel.CreateApparel;
+import com.rexhub.createapparel.commerce.ShopInteraction;
+import com.rexhub.createapparel.commerce.BagConfiguration;
 import com.rexhub.createapparel.apparel.ApparelInventory;
 import com.rexhub.createapparel.garment.GarmentDefinition;
 import com.rexhub.createapparel.garment.PatternData;
@@ -15,7 +17,7 @@ import net.minecraftforge.network.simple.SimpleChannel;
 import java.util.List;
 
 public final class ModNetwork {
-    private static final String PROTOCOL_VERSION = "42";
+    private static final String PROTOCOL_VERSION = "44";
 
     private static SimpleChannel channel;
 
@@ -113,18 +115,27 @@ public final class ModNetwork {
         channel.messageBuilder(GaugeReservationDiscardPacket.class, 15, NetworkDirection.PLAY_TO_SERVER)
                 .encoder(GaugeReservationDiscardPacket::encode).decoder(GaugeReservationDiscardPacket::decode)
                 .consumerMainThread((packet, context) -> { var player = context.get().getSender(); if (player != null) packet.handle(player); }).add();
-        channel.messageBuilder(RetailInspectionRequestPacket.class, 16, NetworkDirection.PLAY_TO_SERVER)
-                .encoder(RetailInspectionRequestPacket::encode).decoder(RetailInspectionRequestPacket::decode)
-                .consumerMainThread((packet, context) -> { var player = context.get().getSender(); if (player != null) packet.handle(player); }).add();
-        channel.messageBuilder(RetailInspectionPacket.class, 17, NetworkDirection.PLAY_TO_CLIENT)
-                .encoder(RetailInspectionPacket::encode).decoder(RetailInspectionPacket::decode)
-                .consumerMainThread((packet, context) -> packet.handleClient()).add();
-        channel.messageBuilder(RetailLinkSessionPacket.class, 18, NetworkDirection.PLAY_TO_CLIENT)
-                .encoder(RetailLinkSessionPacket::encode).decoder(RetailLinkSessionPacket::decode)
-                .consumerMainThread((packet, context) -> packet.handleClient()).add();
         channel.messageBuilder(PhotographyStylesPacket.class, 19, NetworkDirection.PLAY_TO_CLIENT)
                 .encoder(PhotographyStylesPacket::encode).decoder(PhotographyStylesPacket::decode)
                 .consumerMainThread((packet, context) -> packet.handleClient()).add();
+        channel.messageBuilder(BagConfiguration.Open.class, 23, NetworkDirection.PLAY_TO_CLIENT)
+                .encoder(BagConfiguration.Open::encode).decoder(BagConfiguration.Open::decode)
+                .consumerMainThread((packet, context) -> com.rexhub.createapparel.client.screen.BagScreen.open(packet)).add();
+        channel.messageBuilder(BagConfiguration.Save.class, 24, NetworkDirection.PLAY_TO_SERVER)
+                .encoder((packet, buffer) -> packet.data().encode(buffer)).decoder(buffer -> new BagConfiguration.Save(BagConfiguration.Open.decode(buffer)))
+                .consumerMainThread((packet, context) -> {
+                    var player = context.get().getSender();
+                    if (player != null) packet.handle(player);
+                }).add();
+        channel.messageBuilder(ShopInteraction.Open.class, 21, NetworkDirection.PLAY_TO_CLIENT)
+                .encoder(ShopInteraction.Open::encode).decoder(ShopInteraction.Open::decode)
+                .consumerMainThread((packet, context) -> com.rexhub.createapparel.client.screen.ShopScreen.open(packet)).add();
+        channel.messageBuilder(ShopInteraction.Action.class, 22, NetworkDirection.PLAY_TO_SERVER)
+                .encoder(ShopInteraction.Action::encode).decoder(ShopInteraction.Action::decode)
+                .consumerMainThread((packet, context) -> {
+                    var player = context.get().getSender();
+                    if (player != null) packet.handle(player);
+                }).add();
         channel.messageBuilder(ArmorVisibilityPacket.class, 20, NetworkDirection.PLAY_TO_SERVER)
                 .encoder(ArmorVisibilityPacket::encode).decoder(ArmorVisibilityPacket::decode)
                 .consumerMainThread((packet, context) -> {
@@ -242,14 +253,17 @@ public final class ModNetwork {
     public static void sendRouteView(ServerPlayer player, RouteViewPacket packet) {
         if (channel != null && player.connection != null) channel.send(PacketDistributor.PLAYER.with(() -> player), packet);
     }
-    public static void requestRetailInspection(RetailInspectionRequestPacket packet) { channel().sendToServer(packet); }
-    public static void sendRetailInspection(ServerPlayer player, RetailInspectionPacket packet) {
-        if (channel != null && player.connection != null) channel.send(PacketDistributor.PLAYER.with(() -> player), packet);
-    }
-    public static void sendRetailLinkSession(ServerPlayer player, RetailLinkSessionPacket packet) {
-        if (channel != null && player.connection != null) channel.send(PacketDistributor.PLAYER.with(() -> player), packet);
-    }
     public static void sendPhotographyStyles(ServerPlayer player, PhotographyStylesPacket packet) {
         if (channel != null && player.connection != null) channel.send(PacketDistributor.PLAYER.with(() -> player), packet);
     }
+
+    public static void openShop(ServerPlayer player, ShopInteraction.Open packet) {
+        channel().send(PacketDistributor.PLAYER.with(() -> player), packet);
+    }
+    public static void shop(ShopInteraction.Action packet) { channel().sendToServer(packet); }
+
+    public static void openBags(ServerPlayer player, BagConfiguration.Open packet) {
+        channel().send(PacketDistributor.PLAYER.with(() -> player), packet);
+    }
+    public static void configureBags(BagConfiguration.Save packet) { channel().sendToServer(packet); }
 }

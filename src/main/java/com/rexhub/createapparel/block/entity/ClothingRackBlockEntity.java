@@ -28,7 +28,7 @@ public final class ClothingRackBlockEntity extends BlockEntity {
 
         @Override
         public boolean isItemValid(int slot, ItemStack stack) {
-            return !isRemoved() && level != null && !level.isClientSide && isSlotUsable(slot)
+            return !display.active() && !isRemoved() && level != null && !level.isClientSide && isSlotUsable(slot)
                     && HangerGarments.accepts(stack, ((ClothingRackBlock) getBlockState().getBlock()).hangerType());
         }
 
@@ -44,12 +44,15 @@ public final class ClothingRackBlockEntity extends BlockEntity {
     };
     private LazyOptional<IItemHandler> itemCapability = LazyOptional.of(() -> inventory);
 
+    private final com.rexhub.createapparel.commerce.SalesDisplay display = new com.rexhub.createapparel.commerce.SalesDisplay();
+    public com.rexhub.createapparel.commerce.SalesDisplay display() { return display; }
+
     public ClothingRackBlockEntity(BlockPos pos, BlockState state) {
         super(ModBlockEntities.CLOTHING_RACK.get(), pos, state);
     }
 
     public IItemHandler inventory() { return inventory; }
-    public ItemStack garment(int slot) { return inventory.getStackInSlot(slot).copy(); }
+    public ItemStack garment(int slot) { return display.active() ? display.sample() : inventory.getStackInSlot(slot).copy(); }
 
     public boolean isSlotUsable(int slot) {
         BlockState state = getBlockState();
@@ -112,7 +115,7 @@ public final class ClothingRackBlockEntity extends BlockEntity {
         for (int slot = 0; slot < 4; slot++) dropSlot(slot);
     }
 
-    private void sync() {
+    public void sync() {
         setChanged();
         if (level != null && !level.isClientSide)
             level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), Block.UPDATE_CLIENTS);
@@ -127,11 +130,13 @@ public final class ClothingRackBlockEntity extends BlockEntity {
     @Override
     protected void saveAdditional(CompoundTag tag) {
         super.saveAdditional(tag);
+        display.write(tag);
         tag.put("Garments", inventory.serializeNBT());
     }
 
     @Override
     public void load(CompoundTag tag) {
+        display.read(tag);
         super.load(tag);
         CompoundTag garments = tag.getCompound("Garments").copy();
         garments.putInt("Size", 4);
@@ -146,7 +151,7 @@ public final class ClothingRackBlockEntity extends BlockEntity {
 
     @Override
     public <T> LazyOptional<T> getCapability(Capability<T> capability, @Nullable Direction side) {
-        return !isRemoved() && capability == ForgeCapabilities.ITEM_HANDLER ? itemCapability.cast() : super.getCapability(capability, side);
+        return !display.active() && !isRemoved() && capability == ForgeCapabilities.ITEM_HANDLER ? itemCapability.cast() : super.getCapability(capability, side);
     }
 
     @Override

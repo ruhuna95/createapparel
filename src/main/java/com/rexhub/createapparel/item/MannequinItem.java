@@ -48,6 +48,16 @@ public final class MannequinItem extends Item {
             if (context.getItemInHand().hasCustomHoverName()) {
                 mannequin.setCustomName(context.getItemInHand().getHoverName());
             }
+            var state = mannequin.mannequinState();
+            state.display().place(serverLevel, mannequin.getUUID(), context.getItemInHand());
+            for (var offer : state.display().offers(pos)) {
+                int slot = offer.source().line();
+                var sample = offer.goods().get(0).stack;
+                if (slot < 0 || slot >= state.loadout().getSlots() || !state.loadout().isItemValid(slot, sample)) return InteractionResult.FAIL;
+                state.loadout().setStackInSlot(slot, sample.copy());
+                state.setLinkedRegister(offer.source());
+            }
+            mannequin.syncState();
             if (!serverLevel.addFreshEntity(mannequin)) return InteractionResult.FAIL;
             level.playSound(null, location.x, location.y, location.z,
                     SoundEvents.ARMOR_STAND_PLACE, SoundSource.BLOCKS, 0.75F, 0.8F);
@@ -55,5 +65,10 @@ public final class MannequinItem extends Item {
             if (player == null || !player.getAbilities().instabuild) context.getItemInHand().shrink(1);
         }
         return InteractionResult.sidedSuccess(level.isClientSide);
+    }
+
+    @Override
+    public boolean isFoil(net.minecraft.world.item.ItemStack stack) {
+        return com.rexhub.createapparel.commerce.SalesDisplay.registered(stack) || super.isFoil(stack);
     }
 }

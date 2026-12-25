@@ -119,7 +119,6 @@ public final class AdvertisementPanelBlockEntity extends BlockEntity {
         owner = tag.hasUUID("Owner") ? tag.getUUID("Owner") : null; independent = tag.getBoolean("Independent");
     }
     public void changed() {
-        com.rexhub.createapparel.fashion.RetailDisplayIndex.update(this);
         setChanged(); if (level != null && !level.isClientSide) level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), 3);
     }
     @Override protected void saveAdditional(CompoundTag tag) {
@@ -138,7 +137,6 @@ public final class AdvertisementPanelBlockEntity extends BlockEntity {
             readContent(tag.getCompound("Content"));
             if (tag.getInt("Version") < 2 && channel.equals("global")) channel = "";
         }
-        com.rexhub.createapparel.fashion.RetailDisplayIndex.update(this);
     }
     @Override public CompoundTag getUpdateTag() { return saveWithoutMetadata(); }
     @Override public net.minecraft.world.phys.AABB getRenderBoundingBox() {
@@ -148,14 +146,12 @@ public final class AdvertisementPanelBlockEntity extends BlockEntity {
     @Override public ClientboundBlockEntityDataPacket getUpdatePacket() { return ClientboundBlockEntityDataPacket.create(this); }
     @Override public void onLoad() {
         super.onLoad();
-        com.rexhub.createapparel.fashion.RetailDisplayIndex.update(this);
         if (level instanceof ServerLevel server) {
             if (isController()) com.rexhub.createapparel.fashion.FashionWorldIndex.get(server).addAdvertisement(worldPosition);
             server.scheduleTick(worldPosition, getBlockState().getBlock(), 1);
         }
     }
     @Override public void setRemoved() {
-        if (level != null) com.rexhub.createapparel.fashion.RetailDisplayIndex.get(level).remove(this);
         if (level instanceof ServerLevel server && isController()) com.rexhub.createapparel.fashion.FashionWorldIndex.get(server).removeAdvertisement(worldPosition);
         super.setRemoved();
     }

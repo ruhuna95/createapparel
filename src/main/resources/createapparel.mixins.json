@@ -6,6 +6,7 @@
   "refmap": "createapparel.refmap.json",
   "client": [
     "GameRendererMixin",
+    "ShoppingBagHandMixin",
     "MirrorGameRendererMixin",
     "MirrorLevelRendererMixin",
     "MirrorMinecraftMixin",

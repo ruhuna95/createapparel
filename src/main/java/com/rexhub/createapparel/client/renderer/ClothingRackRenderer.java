@@ -3,6 +3,7 @@ package com.rexhub.createapparel.client.renderer;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import com.rexhub.createapparel.block.ClothingRackBlock;
+import com.rexhub.createapparel.client.screen.RackPriceOverlay;
 import com.rexhub.createapparel.block.HangerGeometry;
 import com.rexhub.createapparel.block.RackMountType;
 import com.rexhub.createapparel.block.entity.ClothingRackBlockEntity;
@@ -50,5 +51,6 @@ public final class ClothingRackRenderer implements BlockEntityRenderer<ClothingR
             poseStack.popPose();
         }
         poseStack.popPose();
+        RackPriceOverlay.renderTag(rack, poseStack, buffer, displayLight, overlay);
     }
 }

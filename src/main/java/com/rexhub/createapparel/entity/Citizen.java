@@ -146,12 +146,17 @@ public final class Citizen extends PathfinderMob {
     public void addAdditionalSaveData(CompoundTag tag) {
         super.addAdditionalSaveData(tag);
         tag.merge(citizenState.serializeNBT());
+        tag.put("Wallet", wallet.save());
+        tag.put("Shopping", shopping.save());
     }
 
     @Override
     public void readAdditionalSaveData(CompoundTag tag) {
         super.readAdditionalSaveData(tag);
         citizenState.deserializeNBT(tag);
+        wallet.load(tag.getCompound("Wallet"));
+        shopping.load(tag.getCompound("Shopping"));
+        observedDay = Long.MIN_VALUE;
         if (!level().isClientSide) citizenState.loadout().migrateLegacyCoats();
         setPersistenceRequired();
         syncState();
@@ -180,13 +185,50 @@ public final class Citizen extends PathfinderMob {
         return 0;
     }
 
+    private final com.rexhub.createapparel.commerce.Wallet wallet = new com.rexhub.createapparel.commerce.Wallet();
+    private long observedDay = Long.MIN_VALUE;
+    private java.util.UUID observedDistrict;
+    public com.rexhub.createapparel.commerce.Wallet wallet() { return wallet; }
+    private void payIncome(net.minecraft.server.level.ServerLevel server) {
+        long day = Math.floorDiv(server.getDayTime(), 24000L);
+        var id = citizenState.population().districtId();
+        if (day == observedDay && java.util.Objects.equals(id, observedDistrict)) return;
+        observedDay = day;
+        observedDistrict = id;
+        var manager = com.rexhub.createapparel.citizen.population.CitizenPopulationManager.get(server);
+        var district = manager.data().district(id);
+        wallet.currency(com.rexhub.createapparel.commerce.Currency.current());
+        if (district == null) wallet.advance(day, 0, 0);
+        else {
+            var economy = manager.economy(district);
+            if (wallet.advance(day, economy.income(), economy.cap())) shopping.income();
+        }
+    }
+    private final com.rexhub.createapparel.commerce.CitizenShopping shopping = new com.rexhub.createapparel.commerce.CitizenShopping(this);
+    public com.rexhub.createapparel.commerce.CitizenShopping shopping() { return shopping; }
+    private boolean wasSeated;
+    public boolean onCreateSeat() {
+        return getRootVehicle() instanceof com.simibubi.create.content.contraptions.actors.seat.SeatEntity;
+    }
+
     @Override
     public void tick() {
         try (var diagnosticScope = com.rexhub.createapparel.citizen.population.CitizenSystemMetrics.measure(level(), "entityTick")) {
             if (!level().isClientSide) com.rexhub.createapparel.citizen.population.CitizenSystemMetrics.citizen(getUUID());
-            if (!level().isClientSide) interaction.tick();
+            if (!level().isClientSide) {
+                payIncome((net.minecraft.server.level.ServerLevel) level());
+                boolean seated = onCreateSeat();
+                if (seated && (!wasSeated || intents.active() != null || routeMovement.hasDestination())) {
+                    intents.playerOverride();
+                    citizenState.fashion().clearDesire();
+                    shopping.pause();
+                    fashionController.removed();
+                }
+                wasSeated = seated;
+                interaction.tick();
+            }
             super.tick();
-            if (!level().isClientSide && interaction.active()) return;
+            if (!level().isClientSide && (interaction.active() || wasSeated)) return;
             if (!level().isClientSide) { intents.tick(); fashionController.tick(); }
             var behavior = citizenState.behavior();
             if (routeMovement.hasDestination()) return;

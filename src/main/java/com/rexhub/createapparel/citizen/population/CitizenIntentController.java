@@ -58,7 +58,7 @@ public final class CitizenIntentController {
     }
 
     public boolean request(CitizenIntent intent) {
-        if (!(citizen.level() instanceof ServerLevel level) || citizen.isRemoved() || citizen.isNoAi()) return false;
+        if (!(citizen.level() instanceof ServerLevel level) || citizen.isRemoved() || citizen.onCreateSeat() || citizen.isNoAi()) return false;
         var manager = CitizenPopulationManager.get(level);
         if (intent.source() == CitizenIntent.Source.FASHION && (citizen.citizenState().fashion().forceFashion()
                 || CitizenActivityScheduler.get(level).state(citizen) == CitizenActivityScheduler.State.THROTTLED)) return false;
@@ -130,7 +130,10 @@ public final class CitizenIntentController {
         var marker = departure == null ? null : CitizenRouteManager.get(level).data().marker(departure);
         citizen.routeMovement().requestIntentDestination(marker == null ? destination : marker.center(), priority(), marker == null ? arrivalRadius() : Math.min(0.25, marker.horizontalRadius() * 0.5));
     }
-    private double arrivalRadius() { return active != null && active.destinationType() == CitizenIntent.DestinationType.DISTRICT ? 0.25 : 1; }
+    private double arrivalRadius() {
+        if (active != null && active.source() == CitizenIntent.Source.FASHION && citizen.shopping().busy()) return 0.55;
+        return active != null && active.destinationType() == CitizenIntent.DestinationType.DISTRICT ? 0.25 : 1;
+    }
     public void tick() {
         try (var diagnosticScope = CitizenSystemMetrics.measure("intent")) {
             if (!(citizen.level() instanceof ServerLevel level) || !citizen.isAlive()) return;
@@ -142,6 +145,7 @@ public final class CitizenIntentController {
             trackAway(manager, now);
             if (citizen.isNoAi()) { if (active != null) cancel(); resetAutonomy(); return; }
             if (active == null) {
+                if (citizen.shopping().busy()) return;
                 if (CitizenDiagnostics.debugDisableCitizenAutonomy) return;
                 if (CitizenActivityScheduler.get(level).state(citizen) == CitizenActivityScheduler.State.THROTTLED) { resetAutonomy(); return; }
                 tickAutonomyRecovery(level, manager, now); autonomy(level, now); return;
@@ -198,8 +202,8 @@ public final class CitizenIntentController {
     }
     private void complete(CitizenPopulationManager manager) {
         var previous = active;
-        if (previous != null && previous.source() == CitizenIntent.Source.FASHION) citizen.fashionController().arrived();
         clear(false);
+        if (previous != null && previous.source() == CitizenIntent.Source.FASHION) citizen.fashionController().arrived();
         if (previous != null && previous.source() == CitizenIntent.Source.RETURN_HOME) awaySince = -1;
         if (previous != null && previous.source() == CitizenIntent.Source.GAUGE_TRANSFER) manager.arrived(citizen, previous.district());
     }

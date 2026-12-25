@@ -17,9 +17,8 @@ class ProductionGuideTest {
     void normalSummariesUseTheRequestedDescriptions() throws IOException {
         var lang = language("ja_jp");
         for (var entry : new String[][]{
-                {"guide.createapparel.phone.tooltip.short_summary", "市民や地区の管理に使用。"},
+                {"guide.createapparel.phone.tooltip.short_summary", "市民や地区の管理、紙袋や店舗の設定に使用。"},
                 {"guide.createapparel.gauge.tooltip.summary", "接続したゲージで地区の人口・移動・流入・流出を管理する。"},
-                {"guide.createapparel.register.tooltip.summary", "店員を配置すると在庫内の衣服を販売できる。"},
                 {"block.createapparel.poster.tooltip.summary", "ファッション広告のポスター。"},
                 {"block.createapparel.billboard_panel.tooltip.summary", "ファッション広告の看板パネル。"},
                 {"block.createapparel.signage_panel.tooltip.summary", "ファッション広告のデジタルサイネージ。"},
@@ -45,31 +44,31 @@ class ProductionGuideTest {
     @Test
     void shiftSummariesRetainTheirDetailedContext() throws IOException {
         var lang = language("ja_jp");
-        assertTrue(lang.get("guide.createapparel.phone.tooltip.summary").getAsString().contains("経路グラフ"));
+        assertTrue(lang.get("guide.createapparel.phone.tooltip.summary").getAsString().contains("移動経路"));
         assertTrue(lang.get("guide.createapparel.photo.tooltip.summary").getAsString().contains("撮影時に固定"));
     }
 
     @Test
     void retailLinkFeedbackIsExplicitAndOldClickHintsAreRemoved() throws IOException {
         var japanese = language("ja_jp");
-        assertEquals("レジとリンクしました", japanese.get("message.createapparel.register.linked").getAsString());
-        assertEquals("レジとのリンクを解除しました", japanese.get("message.createapparel.register.unlinked").getAsString());
+        assertEquals("販売設備とリンクしました", japanese.get("message.createapparel.shop.linked").getAsString());
+        assertEquals("販売設備とのリンクを解除しました", japanese.get("message.createapparel.shop.unlinked").getAsString());
         for (String locale : List.of("ja_jp", "en_us")) {
             var lang = language(locale);
             assertFalse(lang.has("message.createapparel.register.open"));
             assertFalse(lang.has("message.createapparel.register.closed"));
             assertFalse(lang.has("message.createapparel.register.storage_linked"));
-            assertFalse(lang.get("message.createapparel.register.linked").getAsString().isBlank());
-            assertFalse(lang.get("message.createapparel.register.unlinked").getAsString().isBlank());
+            assertFalse(lang.get("message.createapparel.shop.linked").getAsString().isBlank());
+            assertFalse(lang.get("message.createapparel.shop.unlinked").getAsString().isBlank());
         }
     }
 
     @Test
-    void registerUsesPonderInsteadOfShiftDetailsInBothLanguages() throws IOException {
-        assertTrue(ItemGuide.REGISTER.hasPonder());
-        assertFalse(ItemGuide.REGISTER.hasDetails());
+    void rackHasPonderAndShiftDetailsInBothLanguages() throws IOException {
+        assertTrue(ItemGuide.RACK.hasPonder());
+        assertTrue(ItemGuide.RACK.hasDetails());
         assertEquals(6, RetailGuide.textCount());
-        assertEquals("スマートフォンでレジを右クリックして設定を開始します。", RetailGuide.text(3, true));
+        assertEquals("ストックティッカーにラックやマネキンを使い、販売する衣服を登録します。", RetailGuide.text(3, true));
         for (boolean ja : List.of(false, true)) {
             var lang = language(ja ? "ja_jp" : "en_us");
             String prefix = "createapparel.ponder." + RetailGuide.ID + ".";
@@ -118,7 +117,8 @@ class ProductionGuideTest {
             assertFalse(connections.contains("right-click a connection")); assertFalse(connections.contains("ゲートウェイへ設定"));
             String flow = lang.get(prefix + "behaviour4").getAsString();
             assertTrue(flow.contains(locale.equals("ja_jp") ? "流出" : "outflow"));
-            assertTrue(flow.contains(locale.equals("ja_jp") ? "目標以上" : "meets its target"));
+            assertTrue(flow.contains(locale.equals("ja_jp") ? "接続先がすべて目標人口に達している" : "every linked District has reached its target"));
+            assertTrue(flow.contains(locale.equals("ja_jp") ? "ワールドからいなくなる" : "leave the world"));
         }
     }
     private static JsonObject language(String language) throws IOException {
@@ -194,7 +194,7 @@ class ProductionGuideTest {
     @Test
     void detailsAreReservedForInteractiveItemsAndMaterialsUseJei() throws IOException {
         for (var guide : ItemGuide.values()) {
-            if (guide.hasPonder()) assertFalse(guide.hasDetails(), guide.name());
+            if (guide.hasPonder() && guide != ItemGuide.RACK && guide != ItemGuide.CLIP_RACK && guide != ItemGuide.MANNEQUIN) assertFalse(guide.hasDetails(), guide.name());
         }
         assertFalse(ItemGuide.GARMENT.hasDetails());
         assertTrue(ItemGuide.PATTERN.hasDetails());
@@ -225,6 +225,25 @@ class ProductionGuideTest {
                     .map(element -> element.getAsJsonObject()).filter(element -> element.has("fluid")).findFirst().orElseThrow();
             assertEquals("minecraft:water", water.get("fluid").getAsString());
             assertEquals(250, water.get("amount").getAsInt());
+        }
+    }
+
+    @Test
+    void shopInstructionsDescribeBothDisplayTypesAndBagModes() throws IOException {
+        for (String locale : List.of("en_us", "ja_jp")) {
+            var lang = language(locale);
+            assertNotEquals(lang.get("guide.createapparel.bagger.tooltip.summary"),
+                    lang.get("guide.createapparel.re_bagger.tooltip.summary"));
+            for (String kind : List.of("rack", "mannequin")) {
+                String key = "guide.createapparel.sale_" + kind + ".tooltip.";
+                assertNotEquals(lang.get("guide.createapparel." + kind + ".tooltip.summary"), lang.get(key + "summary"));
+                for (int i = 1; i <= 3; i++) {
+                    assertFalse(lang.get(key + "condition" + i).getAsString().isBlank());
+                    assertFalse(lang.get(key + "behaviour" + i).getAsString().isBlank());
+                }
+            }
+            for (String key : List.of("bag_design_hint", "bag_by_design", "bag_rare_hint"))
+                assertFalse(lang.get("screen.createapparel." + key).getAsString().isBlank());
         }
     }
 }

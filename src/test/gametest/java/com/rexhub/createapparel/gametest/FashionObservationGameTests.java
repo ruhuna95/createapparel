@@ -93,7 +93,7 @@ public final class FashionObservationGameTests {
         var mannequin = Objects.requireNonNull(ModEntities.FULL_MANNEQUIN_WHITE_CLASSIC.get().create(level));
         mannequin.setNoGravity(true);
         mannequin.setPos(Vec3.atBottomCenterOf(target));
-        mannequin.mannequinState().setLinkedRegister(new PurchasedRegisterRef(UUID.randomUUID(), level.dimension().location(), target));
+        mannequin.mannequinState().setLinkedRegister(new PurchasedRegisterRef(UUID.randomUUID(), UUID.randomUUID(), 0, level.dimension().location(), target));
         level.addFreshEntity(mannequin);
         checkDisplayScreens(helper, observer, mannequin.getUUID());
         mannequin.discard();

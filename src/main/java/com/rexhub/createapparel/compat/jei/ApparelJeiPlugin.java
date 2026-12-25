@@ -132,4 +132,14 @@ public final class ApparelJeiPlugin implements IModPlugin {
                 });
         return List.copyOf(displays.values());
     }
+
+    @Override public void onRuntimeAvailable(mezz.jei.api.runtime.IJeiRuntime runtime) {
+        var bags = com.rexhub.createapparel.commerce.ShoppingBags.ITEMS;
+        var ingredients = runtime.getIngredientManager();
+        var type = mezz.jei.api.constants.VanillaTypes.ITEM_STACK;
+        var extra = ingredients.getAllIngredients(type).stream()
+                .filter(stack -> stack.getItem() instanceof com.rexhub.createapparel.commerce.ShoppingBags.Bag
+                        && !stack.is(bags.get(16).get())).toList();
+        if (!extra.isEmpty()) ingredients.removeIngredientsAtRuntime(type, extra);
+    }
 }

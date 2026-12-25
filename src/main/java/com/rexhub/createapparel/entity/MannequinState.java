@@ -16,6 +16,9 @@ public final class MannequinState {
         linkedRegister = reference; changed();
     }
 
+    private final com.rexhub.createapparel.commerce.SalesDisplay display = new com.rexhub.createapparel.commerce.SalesDisplay();
+    public com.rexhub.createapparel.commerce.SalesDisplay display() { return display; }
+
     public MannequinState(MannequinForm form) {
         loadout = new ApparelLoadout(form.slots());
         pose = form.defaultPose();
@@ -54,6 +57,7 @@ public final class MannequinState {
 
     public CompoundTag serializeNBT() {
         CompoundTag tag = new CompoundTag();
+        display.write(tag);
         tag.put("ApparelLoadout", loadout.serializeNBT());
         tag.putString("PosePreset", pose.id());
         tag.putInt("BodyRotationStep", bodyRotationStep);
@@ -62,6 +66,7 @@ public final class MannequinState {
     }
 
     public void deserializeNBT(CompoundTag tag, MannequinForm form) {
+        display.read(tag);
         loadout.deserializeNBT(tag.getCompound("ApparelLoadout"));
         pose = PosePreset.read(tag.getString("PosePreset"), form);
         int step = tag.getInt("BodyRotationStep");

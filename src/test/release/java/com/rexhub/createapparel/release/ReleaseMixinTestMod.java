@@ -41,7 +41,7 @@ public final class ReleaseMixinTestMod {
                                 }
                             });
                 }).toList();
-        if (tests.size() != 16) throw new IllegalStateException("Expected 16 Retail tests: " + tests.size());
+        if (tests.size() != 4) throw new IllegalStateException("Expected commerce tests: " + tests.size());
         tracker = new MultipleTestTracker(GameTestRunner.runTests(tests, new BlockPos(0, 80, 0),
                 Rotation.NONE, event.getServer().overworld(), ticker, 4));
     }

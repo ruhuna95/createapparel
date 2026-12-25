@@ -104,7 +104,7 @@ public final class AdvertisementPanelBlock extends BaseEntityBlock {
             if (reference != null && reference.resolve((ServerLevel) level) != null) {
                 boolean unlink = reference.equals(controller.linkedRegister());
                 controller.link(unlink ? null : reference);
-                player.displayClientMessage(net.minecraft.network.chat.Component.translatable("message.createapparel.register." + (unlink ? "unlinked" : "linked")), true);
+                player.displayClientMessage(net.minecraft.network.chat.Component.translatable("message.createapparel.shop." + (unlink ? "unlinked" : "linked")), true);
             }
         } else if (player instanceof net.minecraft.server.level.ServerPlayer server) AdvertisementControlMenu.open(server, controller.getBlockPos(), hand);
         return InteractionResult.CONSUME;

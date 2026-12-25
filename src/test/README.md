@@ -19,7 +19,7 @@
 .\gradlew.bat releaseMixinTestJar --offline
 ```
 
-`build/libs/apparel-release-tests-0.1.1.jar`を検証用Serverの`mods/`へ追加し、`src/test/resources/gameteststructures/`をServerの`gameteststructures/`へコピーする。製品JARと同じ未変換の依存MODを使い、通常の`forgeserver`を起動する。テストMODは通常Server上で独立したGameTestTickerを使い、既存`RetailSetupGameTests`の16件を実行する。`release_retail.snbt`の32×16×32領域で各Fixtureを分離する。`RELEASE_RETAIL_TESTS_PASSED 16`を成功条件とし、失敗印・タイムアウトを成功扱いにしない。完了後はServerを停止する。テスト実行は新規または使い捨てのWorldに限定する。
+`build/libs/apparel-release-tests-0.2.0.jar`を検証用Serverの`mods/`へ追加し、`src/test/resources/gameteststructures/`をServerの`gameteststructures/`へコピーする。製品JARと同じ未変換の依存MODを使い、通常の`forgeserver`を起動する。テストMODは通常Server上で独立したGameTestTickerを使い、既存`RetailSetupGameTests`の4件を実行する。`release_retail.snbt`の32×16×32領域で各Fixtureを分離する。`RELEASE_RETAIL_TESTS_PASSED 4`を成功条件とし、失敗印・タイムアウトを成功扱いにしない。完了後はServerを停止する。テスト実行は新規または使い捨てのWorldに限定する。
 
 このテストMODの再難読化には、製品クラス経由のMinecraft継承メソッドも変換するため`sourceSets.main.output.classesDirs`を渡す。テストMOD・GameTestクラス・追加マッピングファイルは配布対象の`createapparel-*.jar`へ含めない。リリース成果物は`createapparel-1.20.1-forge-<version>.jar`だけとする。
 
@@ -116,7 +116,7 @@ Citizen WALK／Gateway移動／Crossing待機／迂回と予算の詳細は既�
 
 `FashionTagTest`は補正順、TARGET適格性、CLIMATE変更拒否、再読込相当の置換と全同梱データを検証する。`src/test/resources/garment/fashion-tag-combinations.tsv`は仕様資料の全115衣服・516組から独立に転記した期待値であり、実装から生成しない。全許可Designとの過不足、最終タグの完全一致、Definitionの通信往復後も同じ解決結果になることを確認する。資料のタグを変更した場合は期待値も更新する。`revisedFashionTagsLoadOnTheServerAndKeepDesignSpecificEligibility`は実Serverのリソース読込と、Creeper柄TシャツのAdult適格性・他衣服のkids維持・靴下とセーターの補正差などを検査する。`PhotoLayoutMathTest`はFIT/FILLの縦横比と位置寄せを検証する。
 
-写真ベースのデフォルト広告と最大9シーンの配信は`AdvertisementScenesTest`で、3種の同梱SNBT・9シーンの順序／ループ／クロスフェード境界・Packet往復と件数上限・デフォルト媒体のLayout保存を検査する。`FashionRetailGameTests`の`defaultAdvertisementsUseWorldPhotosAndPostersDoNotOpenMenus`、`broadcasterStoresNinePhotosPublishesOnCloseAndReturnsItems`、`panelLayoutsAreStagedAndSignageSceneEditsDoNotRewriteBroadcasts`、`legacyAdvertisementChannelsAndUnconfiguredGlobalPanelsMigrate`で、ポスター非GUI・発光15・配信機の9実物枠と疎な同一写真のNBT保存・閉鎖時確定・権限／旧Menu拒否・破壊時返却・配信データ保持・旧単独シーン／global移行を検査する。Retailの警告は全シーンの可視衣服を確認する。
+写真ベースのデフォルト広告と最大9シーンの配信は`AdvertisementScenesTest`で、3種の同梱SNBT・9シーンの順序／ループ／クロスフェード境界・Packet往復と件数上限・デフォルト媒体のLayout保存を検査する。`FashionRetailGameTests`の`defaultAdvertisementsUseWorldPhotosAndPostersDoNotOpenMenus`、`broadcasterStoresNinePhotosPublishesOnCloseAndReturnsItems`、`panelLayoutsAreStagedAndSignageSceneEditsDoNotRewriteBroadcasts`、`legacyAdvertisementChannelsAndUnconfiguredGlobalPanelsMigrate`で、ポスター非GUI・発光15・配信機の9実物枠と疎な同一写真のNBT保存・閉鎖時確定・権限／旧Menu拒否・破壊時返却・配信データ保持・旧単独シーン／global移行を検査する。
 
 Fashion Client内の`AdvertisementSceneClientChecks`は、看板の3×2比率プレビューと6設定のみの画面、サイネージの2×3比率・チャンネル・9シーン選択、配信機の3×3枠への実SHIFT移動、チャンネル入力でのEキー、閉鎖時保存、公開写真非変更とJEI非表示を検査する。画像は`build/fashion-billboard-settings.png`、`fashion-signage-scene-settings.png`、`fashion-broadcaster-nine-scenes.png`、`fashion-signage-crossfade.png`。写真編集はインベントリ／衣服枠を持たない`PhotoEditScreen`の6設定＋保存だけとし、`fashion-photo-edit-fixed-direction.png`へ撮影する。
 
@@ -150,17 +150,15 @@ JEI有効の`runFashionTestClient`はCreate標準デプロイヤーでの写真U
 
 共通GameTestの`GarmentCreativePresetsGameTests`はメインタブの実表示順（先頭の道具、鏡の後の店舗／広告媒体、末尾の写真用品とスポーンエッグ）と衣類タブの独立した外観Stackを検証する。
 
-共通GameTestの`FashionRetailGameTests`は実Registry・Storage・Create Seatを使い、撮影料金・無課金失敗・購入時の1着減算と購入元ID、矩形連結と分割、ポスター片側破壊、同一NBTの写真2枚複製／デプロイヤー印刷時の写真非消費、通常／Shiftクラフトと満杯失敗、配信機4方向、共有チャンネル、市民との会話停止／閉鎖後の実歩行再開と単独セッションを確認する。媒体の製作は紙4枚→ポスター1個と、ポスター1個＋ガラス板1枚→看板パネル2個を実2×2 Gridで検証し、写真と媒体をクラフトしても印刷できないことを確認する。
+共通GameTestの`FashionRetailGameTests`は実Registry・Storage・Create Seatを使い、撮影料金・無課金失敗、矩形連結と分割、ポスター片側破壊、同一NBTの写真2枚複製／デプロイヤー印刷時の写真非消費、通常／Shiftクラフトと満杯失敗、配信機4方向、共有チャンネル、市民との会話停止／閉鎖後の実歩行再開と単独セッションを確認する。媒体の製作は紙4枚→ポスター1個と、ポスター1個＋ガラス板1枚→看板パネル2個を実2×2 Gridで検証し、写真と媒体をクラフトしても印刷できないことを確認する。
 
 同一Citizenのスマートフォン／カメラ共通の一人専有は`phoneAndCameraShareOneExclusiveCitizenSession`で全4組合せを検査する。`invalidCitizenSessionsReleaseForDisconnectReplacementAndDimensionChange`と`exclusiveCitizenInteractionReleasesInvalidOwners`は閉鎖・切断・死亡・距離・Dimension・Menu差替え後の解放、`directCameraMenusCannotBypassAnOccupiedCitizenOrCharge`は不正な直接Menu生成の拒否／無課金と別Citizenの独立性、`replacingOwnCitizenMenuKeepsTheNewMenuExclusive`は同じ本人の切替と遅延終了通知の無効化を検査する。`CitizenMenuGameTests`の`exclusiveMenusRejectOtherPlayersAndPhoneRequiresActualHand`と`CitizenBehaviorGameTests`の`poseEditingIsExclusiveAndHandoverUsesTheNewSessionBase`も、衣服／見た目／行動／向きへの他人の変更拒否と引継ぎを確認する。
 
 `FashionObservationGameTests`はマネキンと広告3種の実Sourceを使い、通常／色付き／遮光ガラス・板ガラス・多重ガラス越しの観察、ガラス奥の壁・鉄格子による遮蔽、背後の観察拒否、他市民の視認条件の維持を確認する。未ロードChunkを視線判定で強制ロードしないことも検査する。観察済み履歴で判定し、購入抽選の成功率には依存しない。
 
-`RetailSetupGameTests`は正面シートの4方向・同高／1段下と範囲外拒否、通常使用でのスマートフォン選択、在庫の色一致と不足・補充、サイネージ配信更新、索引の解除・撤去、広告で見えない衣服とレジ再設置の誤警告防止を検査する。1024スロットの試験は1巡回256スロットの予算、90tick以上無変更なら再走査しないキャッシュ、実extract／insertの通知による再照合、接続数、simulateのみで在庫を消費しないことも確認する。
+`RetailSetupGameTests`は旧購入元の無効化、Shopping Listの保存・集計・無効明細の拒否、Createの箱抽選の独立性、紙袋への注文情報の引継ぎと実レシピの価格を検査する。`CommerceGameTests`はChest、Stock Link、Bagger、Stock Tickerを使い、満杯時の拒否、現物入金、在庫数、決済後の再読込、取得と食事を検査する。別の試験で店員を実際のSeatに座らせ、ラックとTable Clothの混在会計・値上げ時の拒否、および市民の自律的な来店・会計・受取を確認する。
 
-同クラスは、同一tickの選択スロット往復Packet・同一内容のスマートフォン再同期の維持・異なるデータのスマートフォンへの交換・副手での解除、チェストの結合／片側破壊／保存復元／同座標の別ブロック拒否／結合リンク重複除去、Create保管庫のX／Z方向の幅・長さ・代表変更と構成在庫の変更通知も検査する。縦型の共通APIはY軸のテスト専用`Inventory`実装で検査し、特定アドオン実MODでの互換試験とは区別する。
-
-リンク操作の試験は、空手のレジ使用でメッセージがないこと、在庫・マネキン・広告3種でリンク／解除／再リンクと各1回の成功通知が一致すること、連結広告の非代表パネルから全体を解除できること、展示物索引からも解除されることを確認する。`ProductionGuideTest`は日英の明示的なリンク／解除文と旧通常操作メッセージの撤去を検査する。
+Create: Numismatics 1.1.0 Forgeを追加する場合は検証用JARを`run/commerce/dependencies/numismatics-1.1.0.jar`に置き、`-PnumismaticsEnabled=true`を付ける。Destroyは従来の`-PdestroyEnabled=true`を併用できる。
 
 ```powershell
 .\gradlew.bat -PjeiEnabled=false test --tests '*FashionTagTest' --tests '*PhotoLayoutMathTest'
@@ -169,15 +167,9 @@ JEI有効の`runFashionTestClient`はCreate標準デプロイヤーでの写真U
 .\gradlew.bat -PjeiEnabled=false runFashionTestClient
 ```
 
-専用Clientは`src/test/fashion/`、設定は`src/test/fashion-tests.gradle`、隔離Worldは`run/fashion-tests/client/`。撮影GUI、縦横広告、撮影元消滅後の表示、3媒体、Channel差分同期、Player Skinのフォールバック、Resource Reloadを実行する。作成済み5種をHotbarへ並べてモデル欠落を確認し、レジと配信機も設置する。市民の服装ロックは18pxの正方形位置とTooltip、解除／ロックの実同期と画像を確認する。成功印は`FASHION_CLIENT_QA_SUCCESS`、画像は`build/fashion-*.png`。
+専用Clientは`src/test/fashion/`、設定は`src/test/fashion-tests.gradle`、隔離Worldは`run/fashion-tests/client/`。撮影GUI、縦横広告、撮影元消滅後の表示、3媒体、Channel差分同期、Player Skinのフォールバック、Resource Reloadを実行する。作成済み5種をHotbarへ並べてモデル欠落を確認し、配信機と袋詰め機2種を設置する。紙袋74種のアイテム・搬送・吊り下げモデルの参照とJEI有効時の代表1種を検査。設定と販売GUIは `build/commerce-bagger.png` と `build/commerce-mannequin.png` に出力する。販売画面ではメガネ・サングラス・マスクの前面の表示中心を実データで検査する。実在庫を使わないサンプルで、値札の操作案内と長押し時の数量選択は `build/commerce-price{,-amount}.png`、ラックは `build/commerce-rack{,-price,-clear}.png`（商品、価格、照準を外して2 tick後）、販売マネキンは `build/commerce-mannequin-{hover,face,bottom,feet,none}.png`（上着、顔、ボトム、靴、台座の順で対象部位と天秤を確認。操作後に空手で販売画面が開くことも検査）、両手の紙袋の鏡像は `build/commerce-mirror.png` に記録する。袋の選択画面ではサイズ・色・レアのスクロールとランダム時の色指定無効を検査し、`build/commerce-{palette,random,design}.png` に記録。両機・店舗のPonderは `build/commerce-ponder-{bagger,rebagger,shop}.png`、三人称の手持ちは `build/commerce-gravity.png` で見比べる。再袋詰め機はサーバーから開いた設定画面でレア柄を変更し、決定後に機械の保存値を確認する。続いて標準機・袋詰め機・再袋詰め機と紙袋の設置例を `build/commerce-machines.png`、手持ちと斜めからの比較を `build/commerce-bags.png`、紙袋全74種と機械のアイコン一覧を `build/commerce-catalog.png` に出力する。市民の服装ロックは18pxの正方形位置とTooltip、解除／ロックの実同期と画像を確認する。成功印は`FASHION_CLIENT_QA_SUCCESS`、画像は`build/fashion-*.png`。
 
 独立2Client間の承認操作、外部アカウントの実スキン変更、VS2実MOD、大量広告のMSPT/FPSベンチマークをこの専用試験で代替しない。
-
-同Clientの`RetailClientChecks`は実NetworkとゴーグルOverlayを使い、開店／閉店・店員／在庫状態と接続数、変更通知による在庫不足と補充後の解除、主手／副手のスマートフォンでの4種類のリンク枠、道具解除後の枠消去、Shift詳細の撤去、店舗Ponderの再生・リプレイを検査する。Ponderは6説明への短縮と、村人が実SeatEntityに乗車してCreateの乗員位置にいることを検査する。日英のGoggles／Ponder画像は`build/retail-*.png`、着席画像は`retail-ponder-cashier.png`、成功印は`RETAIL_CLIENT_QA_SUCCESS`（全体完了は`FASHION_CLIENT_QA_SUCCESS`）。
-
-同検証の末尾で、ラージチェスト化の構成同期・全体枠・接続数1、元側の破壊後の残存チェスト枠、実選択スロットPacketによる設定解除も検査する。画像は`build/retail-large-chest-highlight.png`と`build/retail-surviving-chest-highlight.png`。
-
-設定中の対象注視は、実カーソルと開始／解除のNetwork同期でラージチェスト・非代表広告パネル・マネキンを検査し、未リンク対象・リンク解除・設定終了・画面表示・副手・スロット往復による表示切替を確認する。画像は`build/retail-setting-{storage,advertisement,mannequin}.png`。`RetailLinkSessionPacketTest`はレジ参照・両手・9スロットの往復、1byteの解除通知、不正スロットの拒否を検査する。
 
 ## 配置と実行区分
 
@@ -506,7 +498,7 @@ JEIなしはDestroyあり／なし双方で3 World切替、SERVER設定と同期
 旧COMMON `recipes.mirror.enableMirrorCoatingFallback`は廃止した。
 `<world>/serverconfig/createapparel-server.toml`の`[recipes]`に
 `forceSyntheticFiberFallback = false`と`forceMirrorCoatingFallback = false`を既定値として持つ。
-旧設定は自動移行しない。Destroy＋銀ありでも従来の亜鉛製法を追加する場合は新しい
+合成繊維はDestroy導入時にNylon 1個から8個、未導入時のみ救済製法で1個を作る。旧forceSyntheticFiberFallbackは互換のため読み込むが、製法選択には使用しない。旧設定は自動移行しない。Destroy＋銀ありでも従来の亜鉛製法を追加する場合は新しい
 `forceMirrorCoatingFallback = true`を明示設定する。変更後はWorld／Serverを再起動する。
 Destroy未導入なら、両設定がfalseでも自動的にFallback製法を使用する。
 Destroy導入時も共通銀Tagが空なら鏡は自動Fallbackとなる。以前trueでDestroy製法を隠していたWorldも、

@@ -96,6 +96,8 @@ public final class CitizenRenderer extends EntityRenderer<Citizen> {
                     extra.renderHeadAttached(poseStack, vertices, light, overlay, model.head, style.hatPolicy().showHat(covered)));
             CommonGarmentRenderer.renderHumanoid(new GarmentRenderContext(model, snapshot, lod, frame),
                     poseStack, buffer, light, overlay);
+            if (!entity.getMainHandItem().isEmpty()) hand(entity, false, poseStack, buffer, light);
+            if (!entity.getOffhandItem().isEmpty()) hand(entity, true, poseStack, buffer, light);
             poseStack.popPose();
         }
         super.render(entity, yaw, partialTick, poseStack, buffer, light);
@@ -125,5 +127,19 @@ public final class CitizenRenderer extends EntityRenderer<Citizen> {
         com.mojang.blaze3d.systems.RenderSystem.assertOnRenderThread();
         previewDepth++;
         try { render.run(); } finally { previewDepth--; }
+    }
+
+    private void hand(Citizen entity, boolean left, PoseStack pose, MultiBufferSource buffers, int light) {
+        pose.pushPose();
+        var arm = left ? net.minecraft.world.entity.HumanoidArm.LEFT : net.minecraft.world.entity.HumanoidArm.RIGHT;
+        model.translateToHand(arm, pose);
+        pose.mulPose(Axis.XP.rotationDegrees(-90));
+        pose.mulPose(Axis.YP.rotationDegrees(180));
+        pose.translate((left ? -1 : 1) / 16.0, 0.125, -0.625);
+        net.minecraft.client.Minecraft.getInstance().getEntityRenderDispatcher().getItemInHandRenderer().renderItem(
+                entity, left ? entity.getOffhandItem() : entity.getMainHandItem(),
+                left ? net.minecraft.world.item.ItemDisplayContext.THIRD_PERSON_LEFT_HAND
+                        : net.minecraft.world.item.ItemDisplayContext.THIRD_PERSON_RIGHT_HAND, left, pose, buffers, light);
+        pose.popPose();
     }
 }

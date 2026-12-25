@@ -35,7 +35,6 @@ public final class AdvertisementNetworkSavedData extends SavedData {
         if (channels.containsKey(id) && previous.scenes().equals(scenes)) return true;
         var next = new Channel(scenes, previous.revision() + 1, previous.owner() == null ? player.getUUID() : previous.owner());
         channels.put(id, next); setDirty();
-        com.rexhub.createapparel.fashion.RetailInspection.channelChanged(id);
         AdvertisementNetwork.publish(player.getServer(), id, next); return true;
     }
     public void recovery(String key, CompoundTag state) { recoveries.put(key, state.copy()); setDirty(); }

@@ -1,0 +1,41 @@
+{
+  "textures": {
+    "particle": "#metal",
+    "metal": "create:item/package/cardboard"
+  },
+  "elements": [
+    {
+      "name": "clasp",
+      "from": [7, 14.75, 6.75],
+      "to": [9, 16.75, 9.25],
+      "faces": {
+        "north": {"uv": [13.5, 8.0, 14.25, 8.75], "texture": "#metal"},
+        "south": {"uv": [13.5, 8.0, 14.25, 8.75], "texture": "#metal"},
+        "up": {"uv": [13.5, 8.0, 14.25, 8.75], "texture": "#metal"},
+        "down": {"uv": [13.5, 8.0, 14.25, 8.75], "texture": "#metal"},
+        "east": {"uv": [13.5, 8.0, 14.25, 8.75], "texture": "#metal"},
+        "west": {"uv": [13.5, 8.0, 14.25, 8.75], "texture": "#metal"}
+      }
+    },
+    {
+      "name": "link",
+      "from": [7.5, 16.75, 7.5],
+      "to": [8.5, 19, 8.5],
+      "faces": {
+        "north": {"uv": [13.5, 8.0, 14.0, 8.75], "texture": "#metal"},
+        "south": {"uv": [13.5, 8.0, 14.0, 8.75], "texture": "#metal"},
+        "east": {"uv": [13.5, 8.0, 14.0, 8.75], "texture": "#metal"},
+        "west": {"uv": [13.5, 8.0, 14.0, 8.75], "texture": "#metal"}
+      }
+    },
+    {
+      "name": "hook",
+      "from": [8, 17, 6],
+      "to": [8, 24, 10],
+      "faces": {
+        "west": {"uv": [13.5, 11.0, 14.5, 12.75], "texture": "#metal"},
+        "east": {"uv": [14.5, 11.0, 13.5, 12.75], "texture": "#metal"}
+      }
+    }
+  ]
+}

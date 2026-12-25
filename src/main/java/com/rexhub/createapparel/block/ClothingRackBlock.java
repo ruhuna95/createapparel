@@ -36,6 +36,7 @@ public final class ClothingRackBlock extends BaseEntityBlock {
     public static final BooleanProperty WALL_ANCHORED = BooleanProperty.create("wall_anchored");
     public static final BooleanProperty ISOLATED = BooleanProperty.create("isolated");
     private final java.util.Map<BlockState, VoxelShape> shapes = new java.util.HashMap<>();
+    private final java.util.Map<BlockState, VoxelShape> saleShapes = new java.util.HashMap<>();
     private final HangerType hangerType;
 
     public ClothingRackBlock(Properties properties) {
@@ -49,7 +50,11 @@ public final class ClothingRackBlock extends BaseEntityBlock {
                 .setValue(HALF, DoubleBlockHalf.LOWER).setValue(MOUNT, RackMountType.FLOOR)
                 .setValue(LEFT_CONNECTED, false).setValue(RIGHT_CONNECTED, false).setValue(WALL_ANCHORED, false)
                 .setValue(ISOLATED, false));
-        for (var state : stateDefinition.getPossibleStates()) shapes.put(state, createShape(state));
+        for (var state : stateDefinition.getPossibleStates()) {
+            var frame = createShape(state);
+            shapes.put(state, frame);
+            saleShapes.put(state, FurnitureShape.combine(frame, garmentArea(state)));
+        }
     }
 
     public HangerType hangerType() { return hangerType; }
@@ -126,6 +131,11 @@ public final class ClothingRackBlock extends BaseEntityBlock {
 
     @Override
     public void setPlacedBy(Level level, BlockPos pos, BlockState state, LivingEntity placer, ItemStack stack) {
+        if (level instanceof net.minecraft.server.level.ServerLevel server && level.getBlockEntity(pos) instanceof ClothingRackBlockEntity rack
+                && com.rexhub.createapparel.commerce.SalesDisplay.registered(stack)) {
+            rack.display().place(server, java.util.UUID.randomUUID(), stack);
+            rack.sync();
+        }
         level.setBlock(pos.above(), state.setValue(HALF, DoubleBlockHalf.UPPER), Block.UPDATE_ALL);
         scheduleConnections(level, pos, state);
     }
@@ -245,9 +255,14 @@ public final class ClothingRackBlock extends BaseEntityBlock {
     @SuppressWarnings("deprecation")
     public InteractionResult use(BlockState state, Level level, BlockPos pos, Player player,
                                  InteractionHand hand, BlockHitResult hit) {
-        if (player.isShiftKeyDown()) return InteractionResult.PASS;
         BlockPos lower = lowerPos(pos, state);
         if (!(level.getBlockEntity(lower) instanceof ClothingRackBlockEntity rack)) return InteractionResult.PASS;
+        if (rack.display().active()) {
+            if (hand == InteractionHand.MAIN_HAND && player instanceof net.minecraft.server.level.ServerPlayer server)
+                com.rexhub.createapparel.commerce.ShopInteraction.use(server, rack.display().offers(lower), true);
+            return InteractionResult.sidedSuccess(level.isClientSide);
+        }
+        if (player.isShiftKeyDown()) return InteractionResult.PASS;
         int slot = slotAtHit(state, pos, hit);
         if (slot < 0 || !rack.isSlotUsable(slot)) return InteractionResult.PASS;
         if (level.isClientSide) return InteractionResult.SUCCESS;
@@ -281,7 +296,20 @@ public final class ClothingRackBlock extends BaseEntityBlock {
     @Override
     @SuppressWarnings("deprecation")
     public VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
+        if (level.getBlockEntity(lowerPos(pos, state)) instanceof ClothingRackBlockEntity rack && rack.display().active())
+            return saleShapes.get(state);
         return shapes.get(state);
+    }
+
+    private static VoxelShape garmentArea(BlockState state) {
+        int offset = state.getValue(HALF) == DoubleBlockHalf.UPPER ? 16 : 0;
+        var mount = state.getValue(MOUNT);
+        int start = isSlotUsable(state, 3) ? 0 : 4;
+        int end = isSlotUsable(state, 0) ? 16 : 12;
+        var area = mount == RackMountType.WALL
+                ? box(1, 8 - offset, 0, 15, 26 - offset, 16)
+                : box(start, 8 - offset, 1, end, 26 - offset, 15);
+        return HangerGeometry.orient(area, state.getValue(FACING));
     }
 
     private static VoxelShape createShape(BlockState state) {
@@ -312,11 +340,23 @@ public final class ClothingRackBlock extends BaseEntityBlock {
     @SuppressWarnings("deprecation")
     public VoxelShape getCollisionShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
         return state.getValue(MOUNT) == RackMountType.WALL && state.getValue(HALF) == DoubleBlockHalf.LOWER
-                ? Shapes.empty() : getShape(state, level, pos, context);
+                ? Shapes.empty() : shapes.get(state);
     }
 
     @Override
     protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
         builder.add(FACING, HALF, MOUNT, LEFT_CONNECTED, RIGHT_CONNECTED, WALL_ANCHORED, ISOLATED);
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public java.util.List<net.minecraft.world.item.ItemStack> getDrops(BlockState state,
+            net.minecraft.world.level.storage.loot.LootParams.Builder context) {
+        var drops = super.getDrops(state, context);
+        if (context.getOptionalParameter(net.minecraft.world.level.storage.loot.parameters.LootContextParams.BLOCK_ENTITY)
+                instanceof ClothingRackBlockEntity rack) {
+            for (var stack : drops) if (stack.is(asItem())) rack.display().drop(stack);
+        }
+        return drops;
     }
 }

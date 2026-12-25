@@ -579,29 +579,6 @@ public final class FashionRetailGameTests {
         helper.succeed();
     }
     @GameTest(template = "apparel_state", batch = "fashion")
-    public static void registerRequiresSeatedLivingCashierAndExtractsExactlyOne(GameTestHelper helper) {
-        var level = helper.getLevel(); var pos = helper.absolutePos(new BlockPos(1, 2, 1));
-        level.setBlockAndUpdate(pos, FashionRegistries.CASH_REGISTER.get().defaultBlockState().setValue(HorizontalDirectionalBlock.FACING, Direction.NORTH));
-        var register = (CashRegisterBlockEntity) level.getBlockEntity(pos); var reference = register.reference();
-        var storagePos = pos.east(); level.setBlockAndUpdate(storagePos, Blocks.CHEST.defaultBlockState());
-        var chest = (net.minecraft.world.level.block.entity.ChestBlockEntity) level.getBlockEntity(storagePos);
-        var garment = new ItemStack(ModItems.T_SHIRT.get(), 2); GarmentData.defaultFor(GarmentDefinitionManager.get(ModItems.T_SHIRT.getId()).orElseThrow()).write(garment);
-        chest.setItem(0, garment); helper.assertTrue(register.linkStorage(storagePos) && !register.isOpen(), "Storage alone stays closed");
-        var seatPos = pos.north(); level.setBlockAndUpdate(seatPos, com.simibubi.create.AllBlocks.SEATS.get(net.minecraft.world.item.DyeColor.WHITE).getDefaultState());
-        var seat = new com.simibubi.create.content.contraptions.actors.seat.SeatEntity(level, seatPos); seat.setPos(Vec3.atBottomCenterOf(seatPos)); level.addFreshEntity(seat);
-        var cow = Objects.requireNonNull(net.minecraft.world.entity.EntityType.COW.create(level)); cow.setPos(Vec3.atBottomCenterOf(seatPos)); level.addFreshEntity(cow); cow.startRiding(seat, true);
-        var citizen = citizen(helper);
-        helper.assertTrue(register.isOpen(), "Cow seated on Create Seat opens register");
-        var candidate = RetailPurchase.select(citizen, register, GarmentSlot.TOP, false);
-        helper.assertTrue(candidate != null && RetailPurchase.purchase(citizen, register, candidate), "Purchase succeeds");
-        helper.assertTrue(chest.getItem(0).getCount() == 1 && ItemStack.isSameItemSameTags(citizen.citizenState().loadout().getStack(GarmentSlot.TOP), garment), "One real garment extracted and worn");
-        helper.assertTrue(reference.equals(citizen.citizenState().fashion().purchasedRegister(GarmentSlot.TOP)), "Purchase origin recorded");
-        citizen.citizenState().fashion().setForceFashion(true);
-        helper.assertTrue(RetailPurchase.select(citizen, register, GarmentSlot.TOP, false) == null, "Locked Citizen does not purchase");
-        level.removeBlock(pos, false); level.setBlockAndUpdate(pos, FashionRegistries.CASH_REGISTER.get().defaultBlockState());
-        helper.assertTrue(reference.resolve(level) == null, "Replacement register cannot resolve old purchase origin"); helper.succeed();
-    }
-    @GameTest(template = "apparel_state", batch = "fashion")
     public static void rectangularPanelsShareOneSnapshotAndSplitWithoutLosingIt(GameTestHelper helper) {
         var level = helper.getLevel(); var origin = helper.absolutePos(new BlockPos(2, 2, 2)); var citizen = citizen(helper); var player = player(helper, citizen);
         var snapshot = AdvertisementSnapshot.photo(PhotographyService.snapshot(citizen));
@@ -635,7 +612,7 @@ public final class FashionRetailGameTests {
         var origin = helper.absolutePos(new BlockPos(4, 2, 4));
         var snapshot = AdvertisementSnapshot.photo(PhotographyService.snapshot(citizen));
         var layout = snapshot.displayPhoto().layout();
-        var reference = new PurchasedRegisterRef(UUID.randomUUID(), level.dimension().location(), origin.below());
+        var reference = new PurchasedRegisterRef(UUID.randomUUID(), UUID.randomUUID(), 0, level.dimension().location(), origin.below());
         for (var block : List.of(AdvertisementRegistries.BILLBOARD_PANEL.get(), AdvertisementRegistries.SIGNAGE_PANEL.get()).stream().map(value -> (AdvertisementPanelBlock) value).toList()) {
             for (var facing : Direction.Plane.HORIZONTAL) {
                 var right = facing.getCounterClockWise(); var state = block.defaultBlockState().setValue(AdvertisementPanelBlock.FACING, facing);
@@ -1368,44 +1345,5 @@ public final class FashionRetailGameTests {
         var photo = photographer.getInventory().items.stream().filter(stack -> stack.is(PhotoRegistries.ADVERTISING_PHOTO.get())).findFirst().orElseThrow();
         helper.assertTrue(Objects.requireNonNull(AdvertisingPhotoData.read(photo)).playerId().equals(subject.getUUID()), "Photo references the approved subject UUID");
         subject.discard(); photographer.discard(); helper.succeed();
-    }
-    @GameTest(template = "apparel_state", batch = "fashion_observation", timeoutTicks = 260)
-    public static void lockedSourceSpreadsItsPurchasedGarmentThroughAnActualFashionIntent(GameTestHelper helper) {
-        var level = helper.getLevel(); var pos = helper.absolutePos(new BlockPos(1, 98, 1));
-        for (int x = -3; x <= 5; x++) for (int z = -3; z <= 5; z++)
-            level.setBlockAndUpdate(pos.offset(x, -1, z), Blocks.STONE.defaultBlockState());
-        level.setBlockAndUpdate(pos, FashionRegistries.CASH_REGISTER.get().defaultBlockState().setValue(HorizontalDirectionalBlock.FACING, Direction.SOUTH));
-        var register = (CashRegisterBlockEntity) level.getBlockEntity(pos);
-        level.setBlockAndUpdate(pos.east(), Blocks.CHEST.defaultBlockState());
-        var chest = (net.minecraft.world.level.block.entity.ChestBlockEntity) level.getBlockEntity(pos.east());
-        var garment = new ItemStack(ModItems.SWEATER.get());
-        GarmentData.defaultFor(GarmentDefinitionManager.get(ModItems.SWEATER.getId()).orElseThrow()).write(garment);
-        chest.setItem(0, garment.copy()); register.linkStorage(pos.east());
-        var seatPos = pos.south(); level.setBlockAndUpdate(seatPos, com.simibubi.create.AllBlocks.SEATS.get(net.minecraft.world.item.DyeColor.WHITE).getDefaultState());
-        var seat = new com.simibubi.create.content.contraptions.actors.seat.SeatEntity(level, seatPos); seat.setPos(Vec3.atBottomCenterOf(seatPos)); level.addFreshEntity(seat);
-        var cow = Objects.requireNonNull(net.minecraft.world.entity.EntityType.COW.create(level)); cow.setPos(Vec3.atBottomCenterOf(seatPos)); level.addFreshEntity(cow); cow.startRiding(seat, true);
-        var observer = citizen(helper); observer.setPos(Vec3.atBottomCenterOf(pos.south(2))); observer.setOnGround(true);
-        var source = citizen(helper); source.setPos(observer.position().add(1, 0, 0)); source.setNoAi(true); source.setNoGravity(true);
-        helper.assertTrue(register.isOpen(), "The test shop has a cashier in front and a connected inventory");
-        source.citizenState().loadout().setStackInSlot(GarmentSlot.TOP.ordinal(), garment.copy());
-        source.citizenState().fashion().purchased(GarmentSlot.TOP, register.reference()); source.citizenState().fashion().setForceFashion(true);
-        observer.setYRot(-90); observer.yHeadRot = observer.yBodyRot = -90;
-        var config = com.rexhub.createapparel.config.ModConfigs.COMMON.fashion;
-        int interval = config.observationTicks.get(); double points = config.otherCitizenPoints.get(), scale = config.pointScale.get(), shopping = config.shoppingChance.get();
-        config.observationTicks.set(20); config.otherCitizenPoints.set(1000.0); config.pointScale.set(1.0); config.shoppingChance.set(0.0);
-        helper.runAfterDelay(220, () -> {
-            try {
-                helper.assertTrue(ItemStack.isSameItemSameTags(observer.citizenState().loadout().getStack(GarmentSlot.TOP), garment),
-                        "Observer purchased and wore the advertised garment: position=" + observer.position() + " intent=" + observer.intents().active()
-                                + " desired=" + observer.citizenState().fashion().desiredRegister() + " state=" + observer.routeMovement().state()
-                                + " failures=" + observer.routeMovement().consecutiveFailures() + " open=" + register.isOpen());
-                helper.assertTrue(chest.getItem(0).isEmpty(), "The actual shop stock was consumed");
-                helper.assertTrue(register.reference().equals(observer.citizenState().fashion().purchasedRegister(GarmentSlot.TOP)), "Purchase source can propagate further");
-                helper.assertTrue(source.citizenState().fashion().forceFashion(), "Locked Citizen remains a fashion source"); helper.succeed();
-            } finally {
-                config.observationTicks.set(interval); config.otherCitizenPoints.set(points); config.pointScale.set(scale); config.shoppingChance.set(shopping);
-                observer.discard(); source.discard(); cow.discard(); seat.discard();
-            }
-        });
     }
 }

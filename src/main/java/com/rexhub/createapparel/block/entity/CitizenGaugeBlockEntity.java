@@ -17,7 +17,10 @@ import java.util.UUID;
 
 public final class CitizenGaugeBlockEntity extends BlockEntity {
     public record Connection(int slot, BlockPos target, int targetSlot) { }
-    public record DistrictStatus(UUID districtId, String name, int population, int target) {
+    public record DistrictStatus(UUID districtId, String name, int population, int target, int rank) {
+        public DistrictStatus(UUID districtId, String name, int population, int target) {
+            this(districtId, name, population, target, 0);
+        }
         public boolean satisfied() { return population == target; }
     }
     private java.util.List<Connection> connections = java.util.List.of();
@@ -48,8 +51,8 @@ public final class CitizenGaugeBlockEntity extends BlockEntity {
         if (outflows[slot] != outflow) { outflows[slot] = outflow; sync(); }
     }
     @Nullable public DistrictStatus districtStatus(int slot) { return districtStatuses[slot]; }
-    public void refreshDistrictStatus(int slot, UUID districtId, String name, int population, int target) {
-        var status = new DistrictStatus(districtId, name, population, target);
+    public void refreshDistrictStatus(int slot, UUID districtId, String name, int population, int target, int rank) {
+        var status = new DistrictStatus(districtId, name, population, target, rank);
         if (!status.equals(districtStatuses[slot])) { districtStatuses[slot] = status; sync(); }
     }
     public void setGaugeId(int slot, UUID id) {
@@ -142,7 +145,7 @@ public final class CitizenGaugeBlockEntity extends BlockEntity {
                 var entry = (CompoundTag) raw; int slot = entry.getInt("Slot");
                 if (hasPanel(slot) && entry.hasUUID("GaugeId") && entry.getUUID("GaugeId").equals(ids[slot])
                         && entry.hasUUID("District") && entry.contains("DistrictName", Tag.TAG_STRING))
-                    districtStatuses[slot] = new DistrictStatus(entry.getUUID("District"), entry.getString("DistrictName"), entry.getInt("Population"), entry.getInt("Target"));
+                    districtStatuses[slot] = new DistrictStatus(entry.getUUID("District"), entry.getString("DistrictName"), entry.getInt("Population"), entry.getInt("Target"), entry.getInt("Rank"));
             }
             return;
         }
@@ -176,7 +179,7 @@ public final class CitizenGaugeBlockEntity extends BlockEntity {
             if (definition.id().equals(ids[slot])) definitions[slot] = definition;
         } catch (IllegalArgumentException exception) { registrationIssue(slot, "INVALID_DEFINITION"); }
         if (centers[slot] != null && entry.hasUUID("District") && entry.contains("DistrictName", Tag.TAG_STRING))
-            districtStatuses[slot] = new DistrictStatus(entry.getUUID("District"), entry.getString("DistrictName"), entry.getInt("Population"), entry.getInt("Target"));
+            districtStatuses[slot] = new DistrictStatus(entry.getUUID("District"), entry.getString("DistrictName"), entry.getInt("Population"), entry.getInt("Target"), entry.getInt("Rank"));
     }
     @Override public CompoundTag getUpdateTag() {
         var tag = new CompoundTag(); tag.put("Panels", writePanels(false)); var edges = new ListTag();
@@ -187,6 +190,7 @@ public final class CitizenGaugeBlockEntity extends BlockEntity {
                 var gauge = data.at(worldPosition, entry.getInt("Slot"));
                 if (gauge == null || gauge.source()) continue;
                 entry.putUUID("District", gauge.districtId());
+                entry.putInt("Rank", data.economy(gauge.districtId()).rank().ordinal());
                 entry.putString("DistrictName", gauge.name()); entry.putInt("Population", data.population(gauge.districtId())); entry.putInt("Target", gauge.target());
             }
             for (int slot = 0; slot < 4; slot++) if (panels[slot] && ids[slot] != null)

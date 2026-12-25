@@ -87,10 +87,12 @@ public final class ModConfigs {
     }
 
     public static final class Server {
+        public final com.rexhub.createapparel.commerce.EconomyConfig economy;
         public final ForgeConfigSpec.BooleanValue forceSyntheticFiberFallback;
         public final ForgeConfigSpec.BooleanValue forceMirrorCoatingFallback;
 
         private Server(ForgeConfigSpec.Builder builder) {
+            economy = new com.rexhub.createapparel.commerce.EconomyConfig(builder);
             builder.push("recipes");
             forceSyntheticFiberFallback = builder.comment("Legacy setting. Nylon takes precedence whenever Destroy is present.")
                     .worldRestart().define("forceSyntheticFiberFallback", false);

@@ -2,6 +2,7 @@ package com.rexhub.createapparel.client.mixin;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.rexhub.createapparel.client.screen.ShopTarget;
 import com.rexhub.createapparel.entity.Mannequin;
 import com.rexhub.createapparel.entity.MannequinPicking;
 import net.minecraft.client.renderer.GameRenderer;
@@ -25,6 +26,8 @@ public abstract class GameRendererMixin {
                                                        Operation<EntityHitResult> original, float partialTick) {
         var otherHit = original.call(source, start, end, bounds,
                 (Predicate<Entity>) target -> !(target instanceof Mannequin) && filter.test(target), distance);
-        return MannequinPicking.pick(source, start, end, bounds, filter, distance, otherHit, partialTick);
+        var hit = MannequinPicking.pick(source, start, end, bounds, filter, distance, otherHit, partialTick);
+        ShopTarget.remember(hit);
+        return hit;
     }
 }

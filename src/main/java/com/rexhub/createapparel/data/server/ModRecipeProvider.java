@@ -176,6 +176,8 @@ public final class ModRecipeProvider extends BaseRecipeProvider {
                 .define('M', AllItems.PRECISION_MECHANISM.get()).define('B', AllBlocks.BRASS_CASING.get())
                 .unlockedBy("has_precision_mechanism", InventoryChangeTrigger.TriggerInstance.hasItems(AllItems.PRECISION_MECHANISM.get()))
                 .save(consumer, asResource("citizen_gauge")));
+        register(consumer -> net.minecraft.data.recipes.SpecialRecipeBuilder.special(ModRecipeTypes.DISPLAY_RESET.get())
+                .save(consumer, asResource("display_reset").toString()));
         register(consumer -> net.minecraft.data.recipes.SpecialRecipeBuilder.special(ModRecipeTypes.GAUGE_RESET.get())
                 .save(consumer, asResource("citizen_gauge_reset_manual_only").toString()));
         register(consumer -> MechanicalCraftingRecipeBuilder.shapedRecipe(ModItems.SMART_PHONE.get())

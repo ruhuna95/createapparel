@@ -1,7 +1,7 @@
 package com.rexhub.createapparel.data.server;
 
+import com.rexhub.createapparel.commerce.ShoppingBags;
 import com.rexhub.createapparel.advertisement.AdvertisementRegistries;
-import com.rexhub.createapparel.fashion.FashionRegistries;
 import com.rexhub.createapparel.photo.PhotoRegistries;
 import com.simibubi.create.AllItems;
 import com.simibubi.create.AllBlocks;
@@ -13,9 +13,16 @@ import java.util.function.Consumer;
 public final class FashionRecipes {
     private FashionRecipes() { }
     public static void build(Consumer<FinishedRecipe> consumer) {
-        ShapedRecipeBuilder.shaped(RecipeCategory.MISC, FashionRegistries.CASH_REGISTER_ITEM.get()).pattern(" GT").pattern("IRI").pattern("III")
-                .define('G', Items.GLASS_PANE).define('T', AllItems.ELECTRON_TUBE.get()).define('I', AllItems.IRON_SHEET.get()).define('R', Items.REDSTONE)
-                .unlockedBy("has_iron", InventoryChangeTrigger.TriggerInstance.hasItems(Items.IRON_INGOT)).save(consumer);
+        for (boolean reverse : new boolean[]{false, true}) {
+            var item = reverse ? ShoppingBags.RE_BAGGER_ITEM.get() : ShoppingBags.BAGGER_ITEM.get();
+            var machine = reverse ? AllBlocks.REPACKAGER.get() : AllBlocks.PACKAGER.get();
+            var other = reverse ? ShoppingBags.BAGGER_ITEM.get() : ShoppingBags.RE_BAGGER_ITEM.get();
+            ShapelessRecipeBuilder.shapeless(RecipeCategory.MISC, item).requires(machine).requires(Items.PAPER)
+                    .unlockedBy("has_machine", InventoryChangeTrigger.TriggerInstance.hasItems(machine)).save(consumer);
+            ShapelessRecipeBuilder.shapeless(RecipeCategory.MISC, item).requires(other)
+                    .unlockedBy("has_other", InventoryChangeTrigger.TriggerInstance.hasItems(other))
+                    .save(consumer, "createapparel:" + (reverse ? "re_bagger_from_bagger" : "bagger_from_re_bagger"));
+        }
         ShapedRecipeBuilder.shaped(RecipeCategory.TOOLS, PhotoRegistries.CAMERA.get()).pattern(" I ").pattern("IGI").pattern(" R ")
                 .define('I', Items.IRON_INGOT).define('G', Items.GLASS).define('R', Items.REDSTONE)
                 .unlockedBy("has_iron", InventoryChangeTrigger.TriggerInstance.hasItems(Items.IRON_INGOT)).save(consumer);

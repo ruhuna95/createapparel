@@ -17,6 +17,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraftforge.common.ForgeSpawnEggItem;
 import net.minecraftforge.registries.RegistryObject;
 
+import com.rexhub.createapparel.commerce.ShoppingBags;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumMap;
@@ -523,11 +524,13 @@ public final class ModItems {
         items.add(WARDROBE);
         items.add(WALL_HANGER);
         items.add(CLIP_WALL_HANGER);
+        items.add(ShoppingBags.BAGGER_ITEM);
+        items.add(ShoppingBags.RE_BAGGER_ITEM);
+        items.add(ShoppingBags.ITEMS.get(16));
         items.add(CLOTHING_RACK);
         items.add(CLIP_CLOTHING_RACK);
         for (var variant : MannequinVariant.values()) items.add(MANNEQUINS.get(variant));
         items.addAll(ModMirrors.ITEMS.values());
-        items.add(com.rexhub.createapparel.fashion.FashionRegistries.CASH_REGISTER_ITEM);
         items.add(com.rexhub.createapparel.advertisement.AdvertisementRegistries.SIGNAGE_BROADCASTER_ITEM);
         items.add(com.rexhub.createapparel.advertisement.AdvertisementRegistries.POSTER_ITEM);
         items.add(com.rexhub.createapparel.advertisement.AdvertisementRegistries.BILLBOARD_PANEL_ITEM);
@@ -596,6 +599,7 @@ public final class ModItems {
         Set<RegistryObject<Item>> uniqueGarmentItems = new HashSet<>(GARMENT_CREATIVE_TAB_ITEMS);
         Set<RegistryObject<Item>> uniqueItems = new HashSet<>(uniqueMainItems);
         uniqueItems.addAll(uniqueGarmentItems);
+        uniqueItems.addAll(ShoppingBags.ITEMS);
         if (uniqueMainItems.size() != CREATIVE_TAB_ITEMS.size()
                 || uniqueGarmentItems.size() != GARMENT_CREATIVE_TAB_ITEMS.size()
                 || !Collections.disjoint(uniqueMainItems, uniqueGarmentItems)

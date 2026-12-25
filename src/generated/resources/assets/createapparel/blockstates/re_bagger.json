@@ -1,0 +1,46 @@
+{
+  "variants": {
+    "facing=down,powered=false": {
+      "model": "createapparel:block/re_bagger_vertical"
+    },
+    "facing=down,powered=true": {
+      "model": "createapparel:block/re_bagger_vertical_powered"
+    },
+    "facing=east,powered=false": {
+      "model": "createapparel:block/re_bagger",
+      "y": 270
+    },
+    "facing=east,powered=true": {
+      "model": "createapparel:block/re_bagger_powered",
+      "y": 270
+    },
+    "facing=north,powered=false": {
+      "model": "createapparel:block/re_bagger",
+      "y": 180
+    },
+    "facing=north,powered=true": {
+      "model": "createapparel:block/re_bagger_powered",
+      "y": 180
+    },
+    "facing=south,powered=false": {
+      "model": "createapparel:block/re_bagger"
+    },
+    "facing=south,powered=true": {
+      "model": "createapparel:block/re_bagger_powered"
+    },
+    "facing=up,powered=false": {
+      "model": "createapparel:block/re_bagger_vertical"
+    },
+    "facing=up,powered=true": {
+      "model": "createapparel:block/re_bagger_vertical_powered"
+    },
+    "facing=west,powered=false": {
+      "model": "createapparel:block/re_bagger",
+      "y": 90
+    },
+    "facing=west,powered=true": {
+      "model": "createapparel:block/re_bagger_powered",
+      "y": 90
+    }
+  }
+}

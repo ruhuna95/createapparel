@@ -17,4 +17,14 @@ public final class SmartPhoneEvents {
             phone.interact(event);
         }
     }
+
+    @SubscribeEvent(priority = net.minecraftforge.eventbus.api.EventPriority.HIGHEST)
+    public static void specific(PlayerInteractEvent.EntityInteractSpecific event) {
+        if (!(event.getTarget() instanceof com.rexhub.createapparel.entity.Citizen citizen) || !citizen.onCreateSeat()) return;
+        var player = event.getEntity();
+        if (event.getHand() != net.minecraft.world.InteractionHand.MAIN_HAND
+                || !player.isHolding(com.rexhub.createapparel.init.ModItems.SMART_PHONE.get())
+                || com.simibubi.create.AllItems.SHOPPING_LIST.isIn(player.getMainHandItem())) return;
+        SmartPhoneItem.edit(event, citizen);
+    }
 }

@@ -12,6 +12,17 @@ import java.util.function.Predicate;
 public final class MannequinPicking {
     private MannequinPicking() { }
 
+    public static final class PartHit extends EntityHitResult {
+        private final MannequinInteraction.HitPart part;
+
+        private PartHit(Mannequin model, Vec3 point, MannequinInteraction.HitPart part) {
+            super(model, point);
+            this.part = part;
+        }
+
+        public MannequinInteraction.HitPart part() { return part; }
+    }
+
     @Nullable
     public static EntityHitResult pick(Entity source, Vec3 start, Vec3 end, AABB searchBounds,
                                         Predicate<Entity> filter, double maxDistanceSquared,
@@ -30,7 +41,7 @@ public final class MannequinPicking {
             Vec3 point = hit.get().entityPoint().add(position);
             double candidateDistance = start.distanceToSqr(point);
             if (candidateDistance < distance) {
-                nearest = new EntityHitResult(mannequin, point);
+                nearest = new PartHit(mannequin, point, hit.get());
                 distance = candidateDistance;
             }
         }

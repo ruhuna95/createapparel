@@ -19,6 +19,7 @@ import net.minecraft.world.level.storage.loot.providers.number.ConstantValue;
 import net.minecraft.world.level.storage.loot.predicates.LootItemBlockStatePropertyCondition;
 import net.minecraftforge.registries.RegistryObject;
 
+import com.rexhub.createapparel.commerce.ShoppingBags;
 import java.util.Set;
 
 public final class ModBlockLootSubProvider extends BlockLootSubProvider {
@@ -28,7 +29,6 @@ public final class ModBlockLootSubProvider extends BlockLootSubProvider {
 
     @Override
     protected void generate() {
-        dropSelf(com.rexhub.createapparel.fashion.FashionRegistries.CASH_REGISTER.get());
         dropSelf(com.rexhub.createapparel.advertisement.AdvertisementRegistries.SIGNAGE_BROADCASTER.get());
         dropSelf(com.rexhub.createapparel.advertisement.AdvertisementRegistries.BILLBOARD_PANEL.get());
         dropSelf(com.rexhub.createapparel.advertisement.AdvertisementRegistries.SIGNAGE_PANEL.get());
@@ -58,6 +58,8 @@ public final class ModBlockLootSubProvider extends BlockLootSubProvider {
                                                 .copyData(net.minecraft.world.level.storage.loot.providers.nbt.ContextNbtProvider.BLOCK_ENTITY)
                                                 .copy("TrayData", "BlockEntityTag.TrayData")))));
         dropSelf(ModBlocks.LOOM.get());
+        dropSelf(ShoppingBags.BAGGER.get());
+        dropSelf(ShoppingBags.RE_BAGGER.get());
         dropSelf(ModBlocks.SEWING_MACHINE.get());
         dropSelf(ModBlocks.WALL_HANGER.get());
         dropSelf(ModBlocks.CLIP_WALL_HANGER.get());

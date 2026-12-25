@@ -3,7 +3,7 @@ package com.rexhub.createapparel.fashion;
 import net.minecraftforge.common.ForgeConfigSpec;
 
 public final class FashionConfig {
-    public final ForgeConfigSpec.IntValue observationTicks, shoppingTicks, purchaseCooldown, failureCooldown, eventBudget, storageSlotLimit;
+    public final ForgeConfigSpec.IntValue observationTicks, shoppingTicks, purchaseCooldown, failureCooldown, eventBudget;
     public final ForgeConfigSpec.DoubleValue sameCitizenPoints, otherCitizenPoints, sameMannequinPoints, otherMannequinPoints,
             sameAdvertisementPoints, otherAdvertisementPoints, pointScale, impulseChance, shoppingChance,
             styleWeight, climateWeight, coldTemperature, hotTemperature;
@@ -16,7 +16,6 @@ public final class FashionConfig {
         purchaseCooldown = builder.defineInRange("purchaseCooldownTicks", 2400, 20, 144000);
         failureCooldown = builder.defineInRange("failureCooldownTicks", 600, 20, 144000);
         eventBudget = builder.defineInRange("maxEventsPerTick", 4, 1, 64);
-        storageSlotLimit = builder.defineInRange("maxSlotsPerLinkedStorage", 4096, 27, 65536);
         sameCitizenPoints = builder.defineInRange("sameDistrictCitizenPoints", 4.0, 0, 1000);
         otherCitizenPoints = builder.defineInRange("otherDistrictCitizenPoints", 1.0, 0, 1000);
         sameMannequinPoints = builder.defineInRange("sameDistrictMannequinPoints", 8.0, 0, 1000);

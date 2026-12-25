@@ -1,3 +1,12 @@
+if (providers.gradleProperty('numismaticsEnabled').getOrElse('false').toBoolean()) {
+    def modDir = file('run/commerce/dependencies')
+    if (!new File(modDir, 'numismatics-1.1.0.jar').isFile()) {
+        throw new GradleException('Place Create Numismatics 1.1.0 Forge in run/commerce/dependencies/numismatics-1.1.0.jar')
+    }
+    repositories { flatDir { dirs modDir } }
+    dependencies { runtimeOnly fg.deobf('local.commerce:numismatics:1.1.0') }
+}
+
 sourceSets {
     fashionTest {
         java.setSrcDirs(['src/test/fashion/java'])

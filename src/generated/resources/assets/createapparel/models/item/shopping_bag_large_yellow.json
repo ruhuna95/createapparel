@@ -1,0 +1,6 @@
+{
+  "parent": "createapparel:item/shopping_bag/large",
+  "textures": {
+    "paper": "createapparel:item/shopping_bag/yellow"
+  }
+}

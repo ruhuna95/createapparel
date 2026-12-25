@@ -24,6 +24,7 @@ import net.minecraftforge.client.model.generators.ModelFile;
 import net.minecraftforge.common.data.ExistingFileHelper;
 import net.minecraftforge.registries.RegistryObject;
 
+import com.rexhub.createapparel.commerce.ShoppingBags;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.UncheckedIOException;
@@ -45,7 +46,8 @@ public final class ModItemModelProvider extends ItemModelProvider {
         var dyeModel = withExistingParent("apparel_dye", mcLoc("item/generated"))
                 .texture("layer0", modLoc("item/apparel_dye_base"));
         for (RegistryObject<Item> item : ModRegistries.ITEMS.getEntries()) {
-            if (java.util.Set.of("cash_register", "camera", "advertising_photo", "poster", "billboard_panel", "signage_panel", "signage_broadcaster").contains(item.getId().getPath())) continue;
+            if (ShoppingBags.ITEMS.contains(item) || item == ShoppingBags.BAGGER_ITEM || item == ShoppingBags.RE_BAGGER_ITEM) continue;
+            if (java.util.Set.of("camera", "advertising_photo", "poster", "billboard_panel", "signage_panel", "signage_broadcaster").contains(item.getId().getPath())) continue;
             if (item == ModItems.CITIZEN_GAUGE || com.rexhub.createapparel.init.ModMirrors.ITEMS.containsValue(item)
                     || item == com.rexhub.createapparel.init.ModFluids.MIRROR_COATING_BUCKET) continue;
             FabricAttribute attribute = ModItems.fabricItems().get(item);

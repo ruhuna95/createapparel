@@ -1,6 +1,7 @@
 package com.rexhub.createapparel.data;
 
 import com.rexhub.createapparel.data.client.MannequinTextureProvider;
+import com.rexhub.createapparel.data.client.PriceTagTextureProvider;
 import com.rexhub.createapparel.data.client.ModItemModelProvider;
 import com.rexhub.createapparel.data.client.ModJapaneseLanguageProvider;
 import com.rexhub.createapparel.data.client.ModLanguageProvider;
@@ -22,6 +23,7 @@ public final class CreateApparelDataGenerators {
         PackOutput output = generator.getPackOutput();
         generator.addProvider(event.includeClient(), new com.rexhub.createapparel.data.client.AdvertisementIconProvider(output));
         generator.addProvider(event.includeClient(), new com.rexhub.createapparel.data.client.FashionModelProvider(output, event.getExistingFileHelper()));
+        generator.addProvider(event.includeClient(), new PriceTagTextureProvider(output));
         generator.addProvider(event.includeClient(), new com.rexhub.createapparel.data.client.CitizenGaugeTextureProvider(output, event.getExistingFileHelper()));
         generator.addProvider(event.includeClient(), new com.rexhub.createapparel.data.client.CitizenGaugeModelProvider(output, event.getExistingFileHelper()));
         generator.addProvider(event.includeClient(), new com.rexhub.createapparel.data.client.PonderStructureProvider(output));
