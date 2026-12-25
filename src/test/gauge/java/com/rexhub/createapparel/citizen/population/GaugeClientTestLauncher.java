@@ -279,6 +279,11 @@ public final class GaugeClientTestLauncher {
                             "Unloaded terrain is skipped without loading a chunk");
                     check(com.rexhub.createapparel.client.citizen.DistrictBoundarySurface.read(mc.level, -5, -6, 72) == 71.0625,
                             "Boundary includes thin collision surfaces such as carpet");
+                    check(menu.info().contains("Rank") && menu.info().getInt("Rank") == 0
+                            && menu.info().getLong("RankIncome") > 0 && menu.info().getInt("NextPopulation") > 0,
+                            "District rank and next requirements are available on opening");
+                    check(net.minecraft.client.resources.language.I18n.exists(menu.info().getString("RankCurrency")),
+                            "The rank tooltip has a localized currency");
                     capture = "gauge-client-district.png";
                     ModNetwork.updateGauge(new CitizenGaugeActionPacket(menu.containerId, menu.gaugeId(), menu.info().getLong("Version"), CitizenGaugeActionPacket.Action.SETTINGS, 6, 0, null)); advance(4);
                 } }
@@ -767,12 +772,17 @@ public final class GaugeClientTestLauncher {
     private static void checkFlowContentLayout(CitizenGaugeScreen screen) throws ReflectiveOperationException {
         var contentX = CitizenGaugeScreen.class.getDeclaredMethod("flowContentX", net.minecraft.network.chat.Component.class);
         contentX.setAccessible(true);
+        var labelOffset = CitizenGaugeScreen.class.getDeclaredField("FLOW_LABEL_OFFSET");
+        labelOffset.setAccessible(true);
+        var backgroundSize = CitizenGaugeScreen.class.getDeclaredField("ICON_BACKGROUND_SIZE");
+        backgroundSize.setAccessible(true);
+        check(backgroundSize.getInt(null) == 24, "Gauge icons have four pixels of padding on each side");
         var font = Minecraft.getInstance().font;
         for (var label : java.util.List.of(net.minecraft.network.chat.Component.translatable("screen.createapparel.gauge.source"),
                 net.minecraft.network.chat.Component.translatable("screen.createapparel.gauge.outflow"),
                 net.minecraft.network.chat.Component.literal("流入ゲージ"), net.minecraft.network.chat.Component.literal("流出ゲージ"))) {
-            int iconX = (int) contentX.invoke(screen, label), textX = iconX + 20, right = textX + font.width(label);
-            check(textX - (iconX + 16) == 4, "Flow icon and name have a fixed four-pixel gap");
+            int iconX = (int) contentX.invoke(screen, label), textX = iconX + labelOffset.getInt(null), right = textX + font.width(label);
+            check(textX - (iconX + backgroundSize.getInt(null)) == 4, "Flow icon background and name have a four-pixel gap");
             check(iconX >= 60 && right <= screen.getXSize() - 12, "Both localized flow labels fit beside the two buttons");
             check(Math.abs(iconX + right - (60 + screen.getXSize() - 12)) <= 1, "Flow icon and name are centered as a single group");
         }
@@ -836,8 +846,15 @@ public final class GaugeClientTestLauncher {
                     image.writeToFile(Path.of(System.getProperty("apparel.gaugeTest.projectDir"), "build/gauge-client-copy-tooltip.png"));
                 }
             }
+            if (capture.equals("gauge-client-district-reset.png") && event.getScreen() instanceof CitizenGaugeScreen screen) {
+                screen.render(event.getGuiGraphics(), screen.getGuiLeft() + 35, screen.getGuiTop() + 38, 0);
+                event.getGuiGraphics().flush();
+                try (var image = Screenshot.takeScreenshot(Minecraft.getInstance().getMainRenderTarget())) {
+                    image.writeToFile(Path.of(System.getProperty("apparel.gaugeTest.projectDir"), "build/gauge-client-rank.png"));
+                }
+            }
             if (capture.equals("gauge-client-district.png") && event.getScreen() instanceof CitizenGaugeScreen screen) {
-                screen.render(event.getGuiGraphics(), screen.getGuiLeft() + 26, screen.getGuiTop() + 102, 0);
+                screen.render(event.getGuiGraphics(), screen.getGuiLeft() + 240, screen.getGuiTop() + 110, 0);
                 event.getGuiGraphics().flush();
                 try (var image = Screenshot.takeScreenshot(Minecraft.getInstance().getMainRenderTarget())) {
                     image.writeToFile(Path.of(System.getProperty("apparel.gaugeTest.projectDir"), "build/gauge-client-diagnostics.png"));

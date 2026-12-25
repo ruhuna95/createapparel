@@ -2,6 +2,7 @@ package com.rexhub.createapparel.client.screen;
 
 import com.rexhub.createapparel.citizen.population.CitizenGauge;
 import com.rexhub.createapparel.client.citizen.DistrictGaugeIcon;
+import com.rexhub.createapparel.client.citizen.DistrictRankBadge;
 import com.rexhub.createapparel.init.ModItems;
 import com.rexhub.createapparel.menu.CitizenGaugeMenu;
 import com.rexhub.createapparel.network.*;
@@ -16,6 +17,7 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.core.BlockPos;
+import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
@@ -25,6 +27,13 @@ public final class CitizenGaugeScreen extends AbstractContainerScreen<CitizenGau
     public static final int DISTRICT_WIDTH = 312;
     public static final int DISTRICT_HEIGHT = 192;
     public static final int SOURCE_HEIGHT = 104;
+    private static final int CREAM = 0xFFF5F0E5;
+    private static final int ICON_PADDING = 4;
+    private static final int ICON_BACKGROUND_SIZE = 16 + ICON_PADDING * 2;
+    private static final int FLOW_LABEL_OFFSET = ICON_BACKGROUND_SIZE + 4;
+    private static final int ICON_X = 19, ICON_Y = 23;
+    private static final int BADGE_X = ICON_X + 11, BADGE_Y = ICON_Y + 10;
+    private static final int DETAILS_X = 234, DETAILS_Y = 104, DETAILS_SIZE = 12;
     private EditBox range, target;
     private GaugeEditBox name;
     private IconButton copy, confirm;
@@ -128,7 +137,7 @@ public final class CitizenGaugeScreen extends AbstractContainerScreen<CitizenGau
     @Override public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         renderBackground(graphics); super.render(graphics, mouseX, mouseY, partialTick); renderTooltip(graphics, mouseX, mouseY);
         var info = menu.info();
-        if (districtLayout && isHovering(18, 94, 18, 18, mouseX, mouseY) || !districtLayout && isHovering(60, 32, imageWidth - 72, 24, mouseX, mouseY)) {
+        if (districtLayout && isHovering(DETAILS_X, DETAILS_Y, DETAILS_SIZE, DETAILS_SIZE, mouseX, mouseY) || !districtLayout && isHovering(60, 32, imageWidth - 72, 24, mouseX, mouseY)) {
             long last = info.getLong("LastSuccessfulAction");
             var lines = new java.util.ArrayList<Component>(); lines.add(text("diagnostics"));
             if (districtLayout) {
@@ -143,6 +152,8 @@ public final class CitizenGaugeScreen extends AbstractContainerScreen<CitizenGau
             graphics.renderComponentTooltip(font, lines, mouseX, mouseY);
         }
         if (districtLayout) {
+            if (isHovering(BADGE_X, BADGE_Y, DistrictRankBadge.SIZE, DistrictRankBadge.SIZE, mouseX, mouseY))
+                renderRankTooltip(graphics, mouseX, mouseY);
             if (isHovering(12, imageHeight - 38, imageWidth - 82, 28, mouseX, mouseY))
                 graphics.renderComponentTooltip(font, List.of(text("name"), Component.literal(name.getValue().isEmpty() ? name.placeholder : name.getValue())), mouseX, mouseY);
             if (isHovering(54, 22, imageWidth - 78, 24, mouseX, mouseY))
@@ -164,6 +175,59 @@ public final class CitizenGaugeScreen extends AbstractContainerScreen<CitizenGau
             }
         }
     }
+    private void renderGaugeIcon(GuiGraphics graphics) {
+        var info = menu.info();
+        if (districtLayout && !info.hasUUID("District")) return;
+        int x = leftPos + (districtLayout ? ICON_X - ICON_PADDING : flowContentX(flowLabel()));
+        int y = topPos + (districtLayout ? ICON_Y - ICON_PADDING : 32);
+        graphics.fill(x, y, x + ICON_BACKGROUND_SIZE, y + ICON_BACKGROUND_SIZE, CREAM);
+        if (districtLayout) {
+            DistrictGaugeIcon.render(graphics, info.getUUID("District"), x + ICON_PADDING, y + ICON_PADDING);
+            DistrictRankBadge.of(info.getInt("Rank")).render(graphics, leftPos + BADGE_X, topPos + BADGE_Y);
+        } else {
+            var texture = flow == CitizenGauge.Flow.OUTFLOW ? DistrictGaugeIcon.OUTFLOW : DistrictGaugeIcon.INFLUX;
+            DistrictGaugeIcon.render(graphics, texture, 0xFFFFFF, x + ICON_PADDING, y + ICON_PADDING);
+        }
+    }
+
+    private void renderRankTooltip(GuiGraphics graphics, int x, int y) {
+        var info = menu.info();
+        int rank = info.getInt("Rank");
+        var lines = new java.util.ArrayList<Component>();
+        lines.add(text("rank.title", DistrictRankBadge.of(rank).label()).copy().withStyle(ChatFormatting.GOLD));
+        if (info.contains("RankIncome")) {
+            var currency = Component.translatable(info.getString("RankCurrency"));
+            lines.add(text("rank.income", currency, info.getLong("RankIncome")));
+            if (info.contains("NextPopulation")) {
+                lines.add(text("rank.next", DistrictRankBadge.of(rank + 1).label()).copy().withStyle(ChatFormatting.YELLOW));
+                lines.add(text("rank.population", info.getInt("NextPopulation")));
+                lines.add(text("rank.sales", info.getInt("RankDays"), currency, info.getLong("NextSales")));
+            } else {
+                lines.add(text("rank.highest").copy().withStyle(ChatFormatting.AQUA));
+            }
+        }
+        graphics.renderComponentTooltip(font, lines, x, y);
+    }
+
+    private static void renderDetailsIcon(GuiGraphics graphics, boolean hovered) {
+        int x = DETAILS_X, y = DETAILS_Y;
+        int color = hovered ? 0xFFFFFFFF : 0xFFE4D5BE;
+        for (int row = 0; row < DETAILS_SIZE; row++) {
+            int inset = switch (row) {
+                case 0, 11 -> 4;
+                case 1, 10 -> 2;
+                case 2, 3, 8, 9 -> 1;
+                default -> 0;
+            };
+            int edge = inset >= 2 ? 2 : 1;
+            graphics.fill(x + inset, y + row, x + inset + edge, y + row + 1, color);
+            graphics.fill(x + DETAILS_SIZE - inset - edge, y + row, x + DETAILS_SIZE - inset, y + row + 1, color);
+        }
+        graphics.fill(x + 5, y + 2, x + 7, y + 4, color);
+        graphics.fill(x + 5, y + 5, x + 7, y + 9, color);
+        graphics.fill(x + 4, y + 9, x + 8, y + 10, color);
+    }
+
     @Override public boolean keyPressed(int key, int scanCode, int modifiers) {
         if (key != org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE && key != org.lwjgl.glfw.GLFW.GLFW_KEY_TAB && getFocused() instanceof EditBox field) {
             if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER || key == org.lwjgl.glfw.GLFW.GLFW_KEY_KP_ENTER) { saveAndClose(); return true; }
@@ -175,7 +239,8 @@ public final class CitizenGaugeScreen extends AbstractContainerScreen<CitizenGau
         graphics.blit(texture.location, leftPos + 4, topPos + y, imageWidth - 16, height,
                 texture.getStartX() + 4, texture.getStartY() + sourceY, 1, height, 256, 256);
     }
-    private int flowContentX(Component label) { return (60 + imageWidth - 12 - (16 + 4 + font.width(label))) / 2; }
+    private Component flowLabel() { return text(flow == CitizenGauge.Flow.INFLUX ? "source" : "outflow"); }
+    private int flowContentX(Component label) { return (60 + imageWidth - 12 - (FLOW_LABEL_OFFSET + font.width(label))) / 2; }
     private void factoryBand(GuiGraphics graphics, AllGuiTextures texture, int y, int sourceY, int height) {
         int right = texture == AllGuiTextures.FACTORY_GAUGE_BOTTOM ? 64 : 4;
         int original = texture.getWidth(), rendered = original + imageWidth - 200;
@@ -205,10 +270,7 @@ public final class CitizenGaugeScreen extends AbstractContainerScreen<CitizenGau
             bodyStrip(graphics, AllGuiTextures.FACTORY_GAUGE_RECIPE, 16, 16, imageHeight - 48);
             bodyStrip(graphics, AllGuiTextures.FACTORY_GAUGE_BOTTOM, imageHeight - 32, 32, 32);
         }
-        if (districtLayout && menu.info().hasUUID("District"))
-            DistrictGaugeIcon.render(graphics, menu.info().getUUID("District"), leftPos + 19, topPos + 23);
-        if (!districtLayout) DistrictGaugeIcon.render(graphics, flow == CitizenGauge.Flow.OUTFLOW ? DistrictGaugeIcon.OUTFLOW : DistrictGaugeIcon.INFLUX,
-                0xFFFFFF, leftPos + flowContentX(text(flow == CitizenGauge.Flow.INFLUX ? "source" : "outflow")), topPos + 36);
+        renderGaugeIcon(graphics);
         var preview = new ItemStack(ModItems.CITIZEN_GAUGE.get());
         if (districtLayout) preview.getOrCreateTag().putLong("GaugeCenter", menu.info().getLong("Center"));
         else if (flow == CitizenGauge.Flow.OUTFLOW) preview.getOrCreateTag().putBoolean("GaugeOutflow", true);
@@ -218,8 +280,8 @@ public final class CitizenGaugeScreen extends AbstractContainerScreen<CitizenGau
     @Override protected void renderLabels(GuiGraphics graphics, int mouseX, int mouseY) {
         var info = menu.info(); graphics.drawCenteredString(font, districtLayout ? text("district") : title, (imageWidth - 8) / 2, 4, 0xFFFFFF);
         if (!districtLayout) {
-            var label = text(flow == CitizenGauge.Flow.INFLUX ? "source" : "outflow");
-            graphics.drawString(font, label, flowContentX(label) + 20, 40, 0xE4D5BE, false); return;
+            var label = flowLabel();
+            graphics.drawString(font, label, flowContentX(label) + FLOW_LABEL_OFFSET, 40, 0xE4D5BE, false); return;
         }
         graphics.drawString(font, text("center_label"), 54, 23, 0xE4D5BE, false);
         graphics.drawString(font, font.plainSubstrByWidth(BlockPos.of(info.getLong("Center")).toShortString(), imageWidth - 78), 54, 36, 0xFFFFFF, false);
@@ -230,7 +292,7 @@ public final class CitizenGaugeScreen extends AbstractContainerScreen<CitizenGau
         graphics.drawString(font, text("reserved", info.getInt("Incoming"), info.getInt("Outgoing")), 54, 106, 0xE4D5BE, false);
         long elapsed = minecraft.level == null ? 0 : Math.max(0, minecraft.level.getGameTime() - info.getLong("Now"));
         graphics.drawString(font, text("next_action", Math.max(0, (info.getLong("CooldownUntil") - info.getLong("Now") - elapsed + 19) / 20)), 54, 122, 0xE4D5BE, false);
-        graphics.drawString(font, "?", 23, 98, 0xE4D5BE, false);
+        renderDetailsIcon(graphics, isHovering(DETAILS_X, DETAILS_Y, DETAILS_SIZE, DETAILS_SIZE, mouseX, mouseY));
         graphics.drawString(font, text("name"), 12, imageHeight - 38, 0x555555, false);
         if (invalidRange() || info.getInt("Overlaps") > 0) graphics.drawString(font, "!", 216, 54, invalidRange() ? 0xFF7777 : 0xFFBB55, false);
         if (invalidTarget()) graphics.drawString(font, "!", 216, 86, 0xFF7777, false);
@@ -265,7 +327,7 @@ public final class CitizenGaugeScreen extends AbstractContainerScreen<CitizenGau
             String shown = inputFont.plainSubstrByWidth(value.substring(viewStart), available);
             int end = viewStart + shown.length(), textY = y + (height - 8) / 2;
             graphics.fill(x, y, x + width, y + height, isFocused() ? 0xFF526E7E : 0xFF888377);
-            graphics.fill(x + 1, y + 1, x + width - 1, y + height - 1, 0xFFF5F0E5);
+            graphics.fill(x + 1, y + 1, x + width - 1, y + height - 1, CREAM);
             int from = net.minecraft.util.Mth.clamp(Math.min(cursor, selectionEnd), viewStart, end);
             int to = net.minecraft.util.Mth.clamp(Math.max(cursor, selectionEnd), viewStart, end);
             if (isFocused() && from != to) graphics.fill(x + 4 + inputFont.width(value.substring(viewStart, from)), textY - 1,

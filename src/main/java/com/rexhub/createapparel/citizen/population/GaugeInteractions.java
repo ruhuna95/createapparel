@@ -131,9 +131,7 @@ public final class GaugeInteractions {
         NetworkHooks.openScreen(server, new SimpleMenuProvider((id, inventory, viewer) -> new CitizenGaugeMenu(id, inventory, gauge.id(), pos),
                 Component.translatable("block.createapparel.citizen_gauge")), buffer -> {
                     buffer.writeUUID(gauge.id()); buffer.writeBlockPos(pos);
-                    var openingInfo = gauge.save();
-                    openingInfo.putLong("Version", CitizenPopulationManager.get(server.serverLevel()).data().version());
-                    buffer.writeNbt(openingInfo);
+                    buffer.writeNbt(CitizenGaugeMenu.openingInfo(manager, gauge));
                 });
         return InteractionResult.CONSUME;
     }

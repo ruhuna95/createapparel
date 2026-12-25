@@ -7,6 +7,7 @@ import com.rexhub.createapparel.block.entity.CitizenGaugeBlockEntity;
 import com.rexhub.createapparel.citizen.population.GaugeSurface;
 import com.rexhub.createapparel.client.model.ModPartialModels;
 import com.rexhub.createapparel.client.citizen.DistrictGaugeIcon;
+import com.rexhub.createapparel.client.citizen.DistrictRankBadge;
 import com.simibubi.create.AllPartialModels;
 import com.simibubi.create.content.logistics.factoryBoard.*;
 import net.createmod.catnip.render.CachedBuffers;
@@ -40,7 +41,11 @@ public final class CitizenGaugeRenderer implements BlockEntityRenderer<CitizenGa
             pose.mulPose(Axis.YP.rotation(yRot)); pose.mulPose(Axis.XP.rotationDegrees(90)); pose.mulPose(Axis.YP.rotationDegrees(180));
             pose.translate(-.5 + slot.xOffset * .5 + .25, -.5 + .14, -.5 + slot.yOffset * .5 + .25);
             pose.mulPose(Axis.XP.rotationDegrees(-90)); pose.mulPose(Axis.ZP.rotationDegrees(180)); pose.scale(ITEM_ICON_SCALE, ITEM_ICON_SCALE, ITEM_ICON_SCALE);
-            if (district) DistrictGaugeIcon.render(pose, buffers, status.districtId(), light, overlay);
+            if (district) {
+                DistrictGaugeIcon.render(pose, buffers, status.districtId(), light, overlay);
+                pose.translate(.38, -.32, .01);
+                DistrictRankBadge.of(status.rank()).render(pose, buffers, light, overlay);
+            }
             else DistrictGaugeIcon.render(pose, buffers, entity.outflow(slot.ordinal()) ? DistrictGaugeIcon.OUTFLOW : DistrictGaugeIcon.INFLUX, 0xFFFFFF, light, overlay);
             pose.popPose();
         }

@@ -1,6 +1,7 @@
 package com.rexhub.createapparel.menu;
 
 import com.rexhub.createapparel.citizen.population.*;
+import com.rexhub.createapparel.commerce.Currency;
 import com.rexhub.createapparel.init.ModMenuTypes;
 import com.rexhub.createapparel.network.*;
 import net.minecraft.core.BlockPos;
@@ -53,12 +54,22 @@ public final class CitizenGaugeMenu extends AbstractContainerMenu {
         super.broadcastChanges();
         if (owner instanceof ServerPlayer player && stillValid(player) && player.level().getGameTime() >= nextInfo) sendInfo(player);
     }
+    public static CompoundTag openingInfo(CitizenPopulationManager manager, CitizenGauge gauge) {
+        var tag = gauge.save();
+        tag.putLong("Version", manager.data().version());
+        if (!gauge.source()) {
+            var currency = Currency.current();
+            manager.data().economy(gauge.districtId()).writeRankInfo(tag, currency.scale());
+            tag.putString("RankCurrency", currency.baseItem().getDescriptionId());
+        }
+        return tag;
+    }
+
     public void sendInfo(ServerPlayer player) {
         if (!stillValid(player)) return;
         var manager = CitizenPopulationManager.get(player.serverLevel()); var gauge = manager.data().gauge(gaugeId);
         if (gauge == null) return;
-        var tag = gauge.save();
-        tag.putLong("Version", manager.data().version());
+        var tag = openingInfo(manager, gauge);
         tag.putInt("Population", gauge.source() ? 0 : manager.data().population(gauge.districtId()));
         tag.putInt("Incoming", manager.incoming(gaugeId)); tag.putInt("Outgoing", manager.outgoing(gaugeId));
         tag.merge(manager.diagnostics(gauge));
