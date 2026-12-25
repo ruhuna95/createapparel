@@ -207,4 +207,28 @@ class SurvivalRecipeTest {
     private static JsonObject json(Path path) throws IOException {
         return JsonParser.parseString(Files.readString(path)).getAsJsonObject();
     }
+
+    @Test
+    void matureSeedYieldsMatchTheReplantingBudget() throws IOException {
+        for (var crop : java.util.List.of("cotton", "hemp", "flax")) {
+            var table = json(Path.of("src/generated/resources/data/createapparel/loot_tables/blocks/" + crop + "_crop.json"));
+            var pool = table.getAsJsonArray("pools").get(1).getAsJsonObject();
+            assertEquals("7", pool.getAsJsonArray("conditions").get(0).getAsJsonObject()
+                    .getAsJsonObject("properties").get("age").getAsString());
+            var entry = pool.getAsJsonArray("entries").get(0).getAsJsonObject();
+            assertEquals("createapparel:" + crop + "_seeds", entry.get("name").getAsString());
+            var set = entry.getAsJsonArray("functions").get(0).getAsJsonObject();
+            var count = set.getAsJsonObject("count");
+            assertEquals(crop.equals("flax"), set.get("add").getAsBoolean());
+            if (crop.equals("flax")) {
+                assertEquals("minecraft:binomial", count.get("type").getAsString());
+                assertEquals(1, count.get("n").getAsInt());
+                assertEquals(.25, count.get("p").getAsDouble(), 1e-7);
+            } else {
+                assertEquals("minecraft:uniform", count.get("type").getAsString());
+                assertEquals(1, count.get("min").getAsInt());
+                assertEquals(crop.equals("cotton") ? 3 : 2, count.get("max").getAsInt());
+            }
+        }
+    }
 }

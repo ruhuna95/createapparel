@@ -31,7 +31,7 @@ class OptionalIntegrationRecipeDataTest {
         assertEquals(1, recipe.getAsJsonArray("ingredients").size());
         assertEquals("destroy:nylon", recipe.getAsJsonArray("ingredients").get(0).getAsJsonObject().get("item").getAsString());
         assertEquals("createapparel:synthetic_fiber", recipe.getAsJsonObject("result").get("item").getAsString());
-        assertEquals(2, recipe.getAsJsonObject("result").get("count").getAsInt());
+        assertEquals(8, recipe.getAsJsonObject("result").get("count").getAsInt());
     }
 
     @Test void mirrorPreservesItsExistingRecipeAndConditionIds() throws Exception {

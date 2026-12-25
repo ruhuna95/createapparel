@@ -9,6 +9,13 @@ import net.minecraft.world.flag.FeatureFlags;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.CropBlock;
+import net.minecraft.world.level.storage.loot.LootTable;
+import net.minecraft.world.level.storage.loot.LootPool;
+import net.minecraft.world.level.storage.loot.entries.LootItem;
+import net.minecraft.world.level.storage.loot.functions.SetItemCountFunction;
+import net.minecraft.world.level.storage.loot.providers.number.UniformGenerator;
+import net.minecraft.world.level.storage.loot.providers.number.BinomialDistributionGenerator;
+import net.minecraft.world.level.storage.loot.providers.number.ConstantValue;
 import net.minecraft.world.level.storage.loot.predicates.LootItemBlockStatePropertyCondition;
 import net.minecraftforge.registries.RegistryObject;
 
@@ -60,17 +67,16 @@ public final class ModBlockLootSubProvider extends BlockLootSubProvider {
     }
 
     private void addCropDrops(Block crop, Item produce, Item seeds) {
-        add(
-                crop,
-                createCropDrops(
-                        crop,
-                        produce,
-                        seeds,
-                        LootItemBlockStatePropertyCondition.hasBlockStateProperties(crop)
-                                .setProperties(StatePropertiesPredicate.Builder.properties()
-                                        .hasProperty(CropBlock.AGE, CropBlock.MAX_AGE))
-                )
-        );
+        var mature = LootItemBlockStatePropertyCondition.hasBlockStateProperties(crop)
+                .setProperties(StatePropertiesPredicate.Builder.properties().hasProperty(CropBlock.AGE, CropBlock.MAX_AGE));
+        var amount = seeds == ModItems.FLAX_SEEDS.get()
+                ? SetItemCountFunction.setCount(BinomialDistributionGenerator.binomial(1, 0.25F), true)
+                : SetItemCountFunction.setCount(UniformGenerator.between(1, seeds == ModItems.COTTON_SEEDS.get() ? 3 : 2));
+        add(crop, applyExplosionDecay(crop, LootTable.lootTable()
+                .withPool(LootPool.lootPool().setRolls(ConstantValue.exactly(1))
+                        .add(LootItem.lootTableItem(produce).when(mature).otherwise(LootItem.lootTableItem(seeds))))
+                .withPool(LootPool.lootPool().setRolls(ConstantValue.exactly(1)).when(mature)
+                        .add(LootItem.lootTableItem(seeds).apply(amount)))));
     }
 
     @Override

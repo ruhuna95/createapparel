@@ -92,7 +92,7 @@ public final class ModConfigs {
 
         private Server(ForgeConfigSpec.Builder builder) {
             builder.push("recipes");
-            forceSyntheticFiberFallback = builder.comment("Also enable heated sugar, slime and water mixing when Destroy is installed; keep the nylon recipe available. Restart the world/server after changing.")
+            forceSyntheticFiberFallback = builder.comment("Legacy setting. Nylon takes precedence whenever Destroy is present.")
                     .worldRestart().define("forceSyntheticFiberFallback", false);
             forceMirrorCoatingFallback = builder.comment("Also enable heated zinc, glowstone and water mixing when Destroy and silver are available; keep the Destroy recipe available. Without either prerequisite, fallback is automatic. Replaces COMMON recipes.mirror.enableMirrorCoatingFallback; set this key explicitly. Restart the world/server after changing.")
                     .worldRestart().define("forceMirrorCoatingFallback", false);

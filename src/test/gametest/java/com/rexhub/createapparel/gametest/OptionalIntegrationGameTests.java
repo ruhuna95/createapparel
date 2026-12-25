@@ -119,7 +119,7 @@ public final class OptionalIntegrationGameTests {
     }
 
     @GameTest(template = "apparel_state", batch = "optional_integration")
-    public static void nylonCraftConsumesOneItemAndProducesTwoFibers(GameTestHelper helper) {
+    public static void nylonCraftConsumesOneItemAndProducesEightFibers(GameTestHelper helper) {
         var loaded = helper.getLevel().getRecipeManager().byKey(id("synthetic_fiber_from_nylon"));
         if (loaded.isEmpty()) {
             helper.succeed();
@@ -135,7 +135,7 @@ public final class OptionalIntegrationGameTests {
         grid.setItem(4, new ItemStack(nylon));
         helper.assertTrue(recipe.matches(grid, helper.getLevel()), "Single nylon matches regardless of crafting slot");
         var result = recipe.assemble(grid, helper.getLevel().registryAccess());
-        helper.assertTrue(result.is(ModItems.SYNTHETIC_FIBER.get()) && result.getCount() == 2, "One nylon yields two fibers");
+        helper.assertTrue(result.is(ModItems.SYNTHETIC_FIBER.get()) && result.getCount() == 8, "One nylon yields eight fibers");
         var output = new ResultContainer();
         output.setRecipeUsed(recipe);
         output.setItem(0, result.copy());

@@ -87,7 +87,7 @@ final class OptionalIntegrationRecipes {
             json.add("ingredients", ingredients);
             var result = new JsonObject();
             result.addProperty("item", ModItems.SYNTHETIC_FIBER.getId().toString());
-            result.addProperty("count", 2);
+            result.addProperty("count", 8);
             json.add("result", result);
         }
 
