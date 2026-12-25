@@ -1,6 +1,7 @@
 package com.rexhub.createapparel.commerce;
 
 import com.rexhub.createapparel.config.ModConfigs;
+import com.rexhub.createapparel.garment.GarmentItem;
 import com.rexhub.createapparel.recipe.RecipeCacheReloadListener;
 import com.rexhub.createapparel.recipe.SewingRecipe;
 import com.rexhub.createapparel.recipe.WeavingRecipe;
@@ -85,47 +86,143 @@ public final class GarmentPrices {
         return name.endsWith("_dye") ? "dye" : name;
     }
 
+    record Formula(String recipe, String product, int count, List<String> ingredients) {}
+
     private GarmentPrices(Level level) {
-        var recipes = level.getRecipeManager().getRecipes().stream()
-                .filter(r -> r.getId().getNamespace().equals("createapparel") || r instanceof SewingRecipe)
-                .sorted(Comparator.comparing(Recipe::getId)).toList();
-        var bases = new HashMap<String, Map<String, Integer>>();
-        for (var recipe : recipes) {
-            if (recipe instanceof SewingRecipe sewing) {
-                for (var tag : sewing.fabricTags()) {
-                    String fabric = material(tag.location().toString());
-                    if (!DEFAULTS.containsKey(fabric)) continue;
-                    String thread = fabric.equals("leather") ? "synthetic" : fabric;
-                    var threads = sewing.threadTags().stream().map(t -> material(t.location().toString())).sorted().toList();
-                    if (!threads.contains("threads") && !threads.contains(thread))
-                        thread = threads.stream().filter(DEFAULTS::containsKey).findFirst().orElse("");
-                    if (!thread.isEmpty()) bills.putIfAbsent(sewing.getResultId() + "/" + fabric,
-                            new Bill(Map.of(fabric, sewing.getFabricCount(), "thread/" + thread, sewing.getThreadCount()), "sewing", 1));
-                }
+        var sewing = new ArrayList<SewingRecipe>();
+        var producers = new HashMap<String, List<Recipe<?>>>();
+        var bases = new ArrayList<Formula>();
+        var garments = new ArrayList<Formula>();
+        var problems = new LinkedHashSet<String>();
+        for (var recipe : level.getRecipeManager().getRecipes()) {
+            if (recipe instanceof SewingRecipe stitch) {
+                sewing.add(stitch);
                 continue;
             }
+            if (!recipe.getId().getNamespace().equals("createapparel")) continue;
             ItemStack output = recipe.getResultItem(level.registryAccess());
-            ResourceLocation id = ForgeRegistries.ITEMS.getKey(output.getItem());
+            var id = ForgeRegistries.ITEMS.getKey(output.getItem());
             if (id == null || !id.getNamespace().equals("createapparel")) continue;
-            var type = category(id.getPath());
-            boolean base = id.getPath().endsWith("_base");
-            if (!base && type.equals("sewing")) continue;
-            var inputs = new TreeMap<String, Integer>();
-            for (var ingredient : recipe.getIngredients()) {
-                if (ingredient == net.minecraft.world.item.crafting.Ingredient.EMPTY) continue;
-                var json = ingredient.toJson();
-                if (!json.isJsonObject()) { inputs.clear(); break; }
-                var obj = json.getAsJsonObject();
-                var key = obj.has("tag") ? obj.get("tag") : obj.get("item");
-                if (key == null) { inputs.clear(); break; }
-                var name = material(key.getAsString());
-                if (DEFAULTS.containsKey(name)) inputs.merge(name, 1, Integer::sum);
-                else if (bases.containsKey(name)) bases.get(name).forEach((k,v) -> inputs.merge(k, v, Integer::sum));
-                else { inputs.clear(); break; }
+            if (output.getItem() instanceof GarmentItem) {
+                if (!category(id.getPath()).equals("sewing"))
+                    garments.add(formula(recipe, id + "/" + variant(output), output.getCount()));
+            } else {
+                producers.computeIfAbsent(id.toString(), ignored -> new ArrayList<>()).add(recipe);
             }
-            if (inputs.isEmpty()) continue;
-            if (base && output.getCount() == 1) bases.putIfAbsent(id.getPath(), inputs);
-            else if (!base) bills.putIfAbsent(id + "/" + variant(output), new Bill(inputs, type, output.getCount()));
         }
+        var needed = new ArrayDeque<String>();
+        for (var garment : garments) needed.addAll(garment.ingredients);
+        while (!needed.isEmpty()) {
+            String input = needed.removeFirst();
+            var recipes = producers.remove(input);
+            if (recipes == null || DEFAULTS.containsKey(material(input))) continue;
+            for (var recipe : recipes) {
+                var base = formula(recipe, input, recipe.getResultItem(level.registryAccess()).getCount());
+                bases.add(base);
+                needed.addAll(base.ingredients);
+            }
+        }
+        bills.putAll(resolve(bases, garments, problems));
+        sewing.sort(Comparator.comparing(Recipe::getId));
+        for (var recipe : sewing) addSewing(recipe, problems);
+        for (var problem : problems)
+            com.mojang.logging.LogUtils.getLogger().warn("Cannot resolve garment price for {}", problem);
+    }
+
+    private static Formula formula(Recipe<?> recipe, String product, int count) {
+        var inputs = new ArrayList<String>();
+        for (var ingredient : recipe.getIngredients()) {
+            if (ingredient == net.minecraft.world.item.crafting.Ingredient.EMPTY) continue;
+            var json = ingredient.toJson();
+            var obj = json.isJsonObject() ? json.getAsJsonObject() : null;
+            if (obj != null && obj.has("tag")) inputs.add(obj.get("tag").getAsString());
+            else if (obj != null && obj.has("item")) inputs.add(obj.get("item").getAsString());
+            else inputs.add(json.toString());
+        }
+        return new Formula(recipe.getId().toString(), product, count, inputs);
+    }
+
+    private void addSewing(SewingRecipe sewing, Set<String> problems) {
+        var threads = sewing.threadTags().stream().map(t -> material(t.location().toString())).sorted().toList();
+        for (var tag : sewing.fabricTags()) {
+            String fabric = material(tag.location().toString());
+            String thread = fabric.equals("leather") ? "synthetic" : fabric;
+            if (!threads.contains("threads") && !threads.contains(thread))
+                thread = threads.stream().filter(DEFAULTS::containsKey).findFirst().orElse("");
+            if (thread.isEmpty() || !DEFAULTS.containsKey(fabric)) {
+                problems.add(sewing.getId() + " fabric=" + tag.location() + " threads=" + sewing.threadTags());
+                continue;
+            }
+            bills.putIfAbsent(sewing.getResultId() + "/" + fabric,
+                    new Bill(Map.of(fabric, sewing.getFabricCount(), "thread/" + thread, sewing.getThreadCount()), "sewing", 1));
+        }
+    }
+
+    static Map<String, Bill> resolve(List<Formula> bases, List<Formula> garments, Set<String> problems) {
+        var byProduct = new TreeMap<String, List<Formula>>();
+        bases.stream().sorted(Comparator.comparing(Formula::recipe)).forEach(base ->
+                byProduct.computeIfAbsent(base.product, ignored -> new ArrayList<>()).add(base));
+        var resolved = new HashMap<String, Bill>();
+        var visiting = new LinkedHashSet<String>();
+        for (String product : byProduct.keySet())
+            resolveBase(product, byProduct, resolved, visiting, problems);
+
+        var result = new HashMap<String, Bill>();
+        garments.stream().sorted(Comparator.comparing(Formula::recipe)).forEach(formula -> {
+            var category = category(material(formula.product.split("/", 2)[0]));
+            expand(formula, category, resolved, problems).ifPresent(bill -> result.putIfAbsent(formula.product, bill));
+        });
+        return result;
+    }
+
+    private static void resolveBase(String product, Map<String, List<Formula>> bases, Map<String, Bill> resolved,
+                                    Set<String> visiting, Set<String> problems) {
+        if (resolved.containsKey(product)) return;
+        visiting.add(product);
+        for (var formula : bases.get(product)) {
+            for (String input : new LinkedHashSet<>(formula.ingredients)) {
+                if (visiting.contains(input)) problems.add(formula.recipe + " cycle " + visiting + " -> " + input);
+                else if (bases.containsKey(input)) resolveBase(input, bases, resolved, visiting, problems);
+            }
+            var bill = expand(formula, "base", resolved, problems);
+            if (bill.isPresent()) {
+                resolved.put(product, bill.get());
+                break;
+            }
+        }
+        visiting.remove(product);
+    }
+
+    // Keep fractional intermediate yields exact until Currency applies its scale and rounds once.
+    private static Optional<Bill> expand(Formula formula, String category, Map<String, Bill> bases, Set<String> problems) {
+        var inputs = new TreeMap<String, Integer>();
+        int denominator = 1;
+        boolean valid = true;
+        try {
+            for (String input : formula.ingredients) {
+                var base = bases.get(input);
+                if (base == null) {
+                    String key = material(input);
+                    if (DEFAULTS.containsKey(key)) inputs.merge(key, denominator, Math::addExact);
+                    else {
+                        problems.add(formula.recipe + " ingredient=" + input);
+                        valid = false;
+                    }
+                    continue;
+                }
+                int gcd = java.math.BigInteger.valueOf(denominator).gcd(java.math.BigInteger.valueOf(base.output)).intValueExact();
+                int multiplier = base.output / gcd;
+                if (multiplier > 1) inputs.replaceAll((k, v) -> Math.multiplyExact(v, multiplier));
+                denominator = Math.multiplyExact(denominator, multiplier);
+                for (var entry : base.inputs.entrySet())
+                    inputs.merge(entry.getKey(), Math.multiplyExact(entry.getValue(), denominator / base.output), Math::addExact);
+            }
+            if (valid && !inputs.isEmpty() && formula.count > 0)
+                return Optional.of(new Bill(inputs, category, Math.multiplyExact(denominator, formula.count)));
+        } catch (ArithmeticException overflow) {
+            problems.add(formula.recipe + " overflow " + formula.ingredients);
+        }
+        if (valid && (inputs.isEmpty() || formula.count <= 0)) problems.add(formula.recipe + " invalid " + formula.ingredients);
+        return Optional.empty();
     }
 }
