@@ -17,6 +17,9 @@ import net.minecraftforge.api.distmarker.Dist;
 import com.rexhub.createapparel.commerce.BagConfiguration;
 import com.rexhub.createapparel.commerce.BagSettings;
 import com.rexhub.createapparel.commerce.ShoppingBags;
+import com.rexhub.createapparel.commerce.ShoppingVisual;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
@@ -242,6 +245,23 @@ public final class FashionClientChecks {
                 if (!(mc.screen instanceof com.rexhub.createapparel.client.screen.CitizenScreen screen)
                         || !screen.getMenu().citizen().citizenState().fashion().forceFashion()) return;
                 screenshot("fashion-outfit-locked.png");
+                stage = 120;
+                ticks = 0;
+                mc.getSingleplayerServer().execute(() -> {
+                    try { spawnShoppers(mc.getSingleplayerServer().overworld()); }
+                    catch (Throwable throwable) { failure = throwable; }
+                });
+                return;
+            }
+            if (stage == 120) {
+                if (!shoppersRendered) return;
+                screenshot("commerce-citizen-shopping.png");
+                mc.getSingleplayerServer().execute(() -> {
+                    for (int id : shoppers) {
+                        var shopper = mc.getSingleplayerServer().overworld().getEntity(id);
+                        if (shopper != null) shopper.discard();
+                    }
+                });
                 mc.player.closeContainer();
                 AdvertisementSceneClientChecks.start(mc); stage = 95; ticks = 0; return;
             }
@@ -769,5 +789,58 @@ public final class FashionClientChecks {
         var ui = PonderUI.of(item.getDefaultInstance());
         mc.setScreen(ui);
         ui.seekToTime(time);
+    }
+
+    private static volatile int[] shoppers;
+    private static boolean shoppersRendered;
+
+    private static void spawnShoppers(net.minecraft.server.level.ServerLevel level) {
+        var models = new ItemStack[]{com.simibubi.create.AllItems.SHOPPING_LIST.asStack(),
+                com.simibubi.create.AllItems.SHOPPING_LIST.asStack(), new ItemStack(ShoppingBags.ITEMS.get(65).get()),
+                com.simibubi.create.content.logistics.box.PackageItem.containing(java.util.List.of(new ItemStack(Items.APPLE))),
+                new ItemStack(Items.APPLE), new ItemStack(Items.POTION)};
+        int[] ids = new int[models.length];
+        for (int i = 0; i < models.length; i++) {
+            var shopper = Objects.requireNonNull(ModEntities.CITIZEN.get().create(level));
+            shopper.setNoAi(true);
+            shopper.setPos(i - 2, -60, -6);
+            shopper.citizenState().loadout().setStackInSlot(com.rexhub.createapparel.garment.GarmentSlot.TOP.ordinal(),
+                    new ItemStack(com.rexhub.createapparel.init.ModItems.SHIRT_LONGSLEEVES.get()));
+            var motion = switch (i) {
+                case 1 -> ShoppingVisual.Motion.HANDOFF;
+                case 4 -> ShoppingVisual.Motion.EAT;
+                case 5 -> ShoppingVisual.Motion.DRINK;
+                default -> ShoppingVisual.Motion.CARRY;
+            };
+            shopper.showShoppingVisual(ShoppingVisual.of(models[i], motion, level.getGameTime() + 60));
+            level.addFreshEntity(shopper);
+            ids[i] = shopper.getId();
+        }
+        shoppers = ids;
+    }
+
+    @SubscribeEvent
+    public static void renderShoppers(net.minecraftforge.client.event.ScreenEvent.Render.Pre event) {
+        if (stage != 120 || shoppers == null) return;
+        var mc = Minecraft.getInstance();
+        var graphics = event.getGuiGraphics();
+        event.setCanceled(true);
+        int width = event.getScreen().width;
+        int height = event.getScreen().height;
+        graphics.fill(0, 0, width, height, 0xff80868b);
+        for (int i = 0; i < shoppers.length; i++) {
+            if (!(mc.level.getEntity(shoppers[i]) instanceof Citizen citizen)) return;
+            var visual = citizen.shoppingVisual();
+            if (visual.item().isEmpty() || visual.item().hasTag() || !citizen.getMainHandItem().isEmpty())
+                throw new AssertionError("Missing or unsafe display item " + i);
+            int x = (2 * i + 1) * width / 12;
+            citizen.yBodyRot = citizen.yBodyRotO = i == 5 ? 255 : i == 0 ? 190 : 205;
+            if (i == 1) citizen.showShoppingVisual(ShoppingVisual.of(visual.item(), visual.motion(), mc.level.getGameTime() + 3));
+            var pose = new org.joml.Quaternionf().rotateZ((float) Math.PI);
+            com.rexhub.createapparel.client.renderer.CitizenRenderer.withPreview(() ->
+                    net.minecraft.client.gui.screens.inventory.InventoryScreen.renderEntityInInventory(
+                            graphics, x, height / 2 + 80, 78, pose, new org.joml.Quaternionf(), citizen));
+        }
+        shoppersRendered = true;
     }
 }

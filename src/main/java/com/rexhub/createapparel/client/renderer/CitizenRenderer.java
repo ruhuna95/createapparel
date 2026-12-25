@@ -18,6 +18,8 @@ import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.entity.LivingEntityRenderer;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
+import net.minecraft.world.entity.HumanoidArm;
+import net.minecraft.world.item.ItemStack;
 import java.util.WeakHashMap;
 
 public final class CitizenRenderer extends EntityRenderer<Citizen> {
@@ -96,8 +98,11 @@ public final class CitizenRenderer extends EntityRenderer<Citizen> {
                     extra.renderHeadAttached(poseStack, vertices, light, overlay, model.head, style.hatPolicy().showHat(covered)));
             CommonGarmentRenderer.renderHumanoid(new GarmentRenderContext(model, snapshot, lod, frame),
                     poseStack, buffer, light, overlay);
-            if (!entity.getMainHandItem().isEmpty()) hand(entity, false, poseStack, buffer, light);
-            if (!entity.getOffhandItem().isEmpty()) hand(entity, true, poseStack, buffer, light);
+            var display = entity.shoppingVisual().item();
+            var main = display.isEmpty() ? entity.getMainHandItem() : display;
+            boolean left = entity.getMainArm() == HumanoidArm.LEFT;
+            if (!main.isEmpty()) hand(entity, main, left, poseStack, buffer, light);
+            if (!entity.getOffhandItem().isEmpty()) hand(entity, entity.getOffhandItem(), !left, poseStack, buffer, light);
             poseStack.popPose();
         }
         super.render(entity, yaw, partialTick, poseStack, buffer, light);
@@ -129,15 +134,16 @@ public final class CitizenRenderer extends EntityRenderer<Citizen> {
         try { render.run(); } finally { previewDepth--; }
     }
 
-    private void hand(Citizen entity, boolean left, PoseStack pose, MultiBufferSource buffers, int light) {
+    private void hand(Citizen entity, ItemStack item, boolean left, PoseStack pose, MultiBufferSource buffers, int light) {
         pose.pushPose();
         var arm = left ? net.minecraft.world.entity.HumanoidArm.LEFT : net.minecraft.world.entity.HumanoidArm.RIGHT;
         model.translateToHand(arm, pose);
         pose.mulPose(Axis.XP.rotationDegrees(-90));
         pose.mulPose(Axis.YP.rotationDegrees(180));
         pose.translate((left ? -1 : 1) / 16.0, 0.125, -0.625);
+        if (arm == entity.getMainArm()) model.positionMeal(pose, arm, entity.shoppingVisual().motion());
         net.minecraft.client.Minecraft.getInstance().getEntityRenderDispatcher().getItemInHandRenderer().renderItem(
-                entity, left ? entity.getOffhandItem() : entity.getMainHandItem(),
+                entity, item,
                 left ? net.minecraft.world.item.ItemDisplayContext.THIRD_PERSON_LEFT_HAND
                         : net.minecraft.world.item.ItemDisplayContext.THIRD_PERSON_RIGHT_HAND, left, pose, buffers, light);
         pose.popPose();

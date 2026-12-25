@@ -158,7 +158,11 @@ JEI有効の`runFashionTestClient`はCreate標準デプロイヤーでの写真U
 
 `RetailSetupGameTests`は旧購入元の無効化、Shopping Listの保存・集計・無効明細の拒否、Createの箱抽選の独立性、紙袋への注文情報の引継ぎと実レシピの価格を検査する。`CommerceGameTests`はChest、Stock Link、Bagger、Stock Tickerを使い、満杯時の拒否、現物入金、在庫数、決済後の再読込、取得と食事を検査する。別の試験で店員を実際のSeatに座らせ、ラックとTable Clothの混在会計・値上げ時の拒否、および市民の自律的な来店・会計・受取を確認する。
 
+`GarmentPricesTest` は生成レシピを逆順でも解析し、多段の中間品、循環、未知の材料、通貨換算後の端数を検査する。原価表は `build/commerce-prices.tsv` に出力する。`CommerceGameTests` は実際の RecipeManager でも全衣服と各レシピの素材を照合する。市民の取引では決済直後の売上、未確認注文の再読込、分割荷物の移動、壁越しの取得拒否と時間切れ、衣装固定中の一般商品購入、開封・食事中の再読込、旧形式の手持ち復元を検査する。
+
 Create: Numismatics 1.1.0 Forgeを追加する場合は検証用JARを`run/commerce/dependencies/numismatics-1.1.0.jar`に置き、`-PnumismaticsEnabled=true`を付ける。Destroyは従来の`-PdestroyEnabled=true`を併用できる。
+
+`runFashionTestClient` の `build/commerce-citizen-shopping.png` は、追跡開始時に表示情報を受け取った市民の比較用画像。左から買い物リストの携行、受け渡し、紙袋、小包、食事、飲用の順で、長袖と手持ちの位置を確認する。
 
 ```powershell
 .\gradlew.bat -PjeiEnabled=false test --tests '*FashionTagTest' --tests '*PhotoLayoutMathTest'

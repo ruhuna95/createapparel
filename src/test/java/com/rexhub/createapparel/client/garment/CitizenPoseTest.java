@@ -7,6 +7,8 @@ import com.rexhub.createapparel.client.model.CitizenModel;
 import com.rexhub.createapparel.client.model.MannequinModel;
 import com.rexhub.createapparel.client.renderer.CommonGarmentRenderer;
 import com.rexhub.createapparel.entity.CitizenAge;
+import com.rexhub.createapparel.commerce.ShoppingVisual;
+import net.minecraft.world.entity.HumanoidArm;
 import com.rexhub.createapparel.entity.MannequinForm;
 import com.rexhub.createapparel.entity.PosePreset;
 import net.minecraft.client.model.HumanoidModel;
@@ -188,5 +190,36 @@ class CitizenPoseTest {
 
     private static List<ModelPart> parts(HumanoidModel<?> model) {
         return List.of(model.head, model.body, model.leftArm, model.rightArm, model.leftLeg, model.rightLeg);
+    }
+
+    @Test
+    void mealsLiftTheMainHandToTheFaceAndLeaveTheOtherArmFree() {
+        for (var age : CitizenAge.values()) for (var side : HumanoidArm.values()) {
+            for (var motion : List.of(ShoppingVisual.Motion.EAT, ShoppingVisual.Motion.DRINK)) {
+                var model = new CitizenModel(CitizenModel.createBodyLayer().bakeRoot());
+                model.applyAge(age);
+                model.applyShoppingPose(motion, side, 20);
+                var arm = side == HumanoidArm.LEFT ? model.leftArm : model.rightArm;
+                var other = side == HumanoidArm.LEFT ? model.rightArm : model.leftArm;
+                assertEquals(0, other.xRot);
+                assertEquals(model.head.xRot, model.hat.xRot);
+                assertEquals(motion == ShoppingVisual.Motion.DRINK, model.head.xRot < 0);
+                var stack = new PoseStack();
+                arm.translateAndRotate(stack);
+                var hand = stack.last().pose().transformPosition(new Vector3f(side == HumanoidArm.LEFT ? 1 : -1, 10, -2).div(16)).mul(16);
+                assertTrue(Math.abs(hand.x) < 2 && hand.y < 1 && hand.y > -6 && hand.z < -5 && hand.z > -11, hand::toString);
+                stack.mulPose(com.mojang.math.Axis.XP.rotationDegrees(-90));
+                stack.mulPose(com.mojang.math.Axis.YP.rotationDegrees(180));
+                stack.translate((side == HumanoidArm.LEFT ? -1 : 1) / 16F, .125, -.625);
+                model.positionMeal(stack, side, motion);
+                float y = motion == ShoppingVisual.Motion.DRINK ? 6 : 3;
+                var mouth = stack.last().pose().transformPosition(new Vector3f(0, y, 1).div(16)).mul(16);
+                assertTrue(Math.abs(mouth.x) < 2 && mouth.y < 0 && mouth.y > -4.5 && mouth.z < -2 && mouth.z > -8, mouth::toString);
+                if (motion == ShoppingVisual.Motion.DRINK) {
+                    var width = stack.last().pose().transformDirection(new Vector3f(1, 0, 0));
+                    assertTrue(Math.abs(width.y) > .5, "The bottle must remain visible in profile");
+                }
+            }
+        }
     }
 }
