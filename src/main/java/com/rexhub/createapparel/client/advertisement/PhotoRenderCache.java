@@ -12,9 +12,12 @@ import com.rexhub.createapparel.client.citizen.ClientCitizenAssets;
 import com.rexhub.createapparel.client.garment.*;
 import com.rexhub.createapparel.client.model.CitizenModel;
 import com.rexhub.createapparel.client.renderer.CommonGarmentRenderer;
+import com.rexhub.createapparel.entity.CitizenAge;
+import com.rexhub.createapparel.entity.CitizenAppearance;
 import com.rexhub.createapparel.entity.PosePreset;
 import com.rexhub.createapparel.garment.GarmentSlot;
 import com.rexhub.createapparel.photo.AdvertisingPhotoData;
+import com.rexhub.createapparel.photo.PhotoLayout;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.PlayerModel;
@@ -31,24 +34,50 @@ import org.lwjgl.opengl.GL30;
 import java.util.*;
 
 public final class PhotoRenderCache {
-    public record Image(ResourceLocation texture, int width, int height) { }
-    private record Key(net.minecraft.nbt.CompoundTag visual, int width, int height, ResourceLocation skin, ArmProfile arms, long generation) { }
-    private static final int MAX_IMAGES = 32;
+    public record Image(ResourceLocation texture, int width, int height) {
+        long bytes() { return (long) width * height * 4; }
+    }
+
+    private record Key(UUID player, CitizenAppearance appearance, CitizenAge age, List<AdvertisingPhotoData.Garment> garments,
+                       PosePreset pose, PhotoLayout layout, int width, int height, ResourceLocation skin, ArmProfile arms,
+                       long generation) {
+        long bytes() { return (long) width * height * 4; }
+    }
+
+    private static final long MAX_BYTES = 96L << 20;
+    private static final int MAX_PENDING = 512;
     private static final List<Image> RETIRED = new ArrayList<>();
     private static final LinkedHashMap<Key, Image> IMAGES = new LinkedHashMap<>(16, 0.75F, true);
+    private static final LinkedHashMap<Key, Request> PENDING = new LinkedHashMap<>();
+    private static final Set<Image> VISIBLE = Collections.newSetFromMap(new IdentityHashMap<>());
+    private static final Set<Image> PREFETCHED = Collections.newSetFromMap(new IdentityHashMap<>());
     private static final Map<UUID, Skin> SKINS = new HashMap<>();
     private static final BufferBuilder PHOTO_BUFFER = new BufferBuilder(262144);
+
+    private static final class Request {
+        final AdvertisingPhotoData photo;
+        long requested, visible = -1;
+
+        Request(AdvertisingPhotoData photo) { this.photo = photo; }
+    }
+
     private static final class Skin {
         ResourceLocation texture; ArmProfile arms; long nextRefresh;
         Skin(UUID id) { texture = DefaultPlayerSkin.getDefaultSkin(id); arms = DefaultPlayerSkin.getSkinModelName(id).equals("slim") ? ArmProfile.SLIM : ArmProfile.CLASSIC; }
     }
-    private static long serial, lastGeneration = -1;
-    private static boolean generated, needsSpace;
+
+    private static long serial, lastGeneration = -1, frame, residentBytes;
+    private static boolean generated;
+
     private PhotoRenderCache() { }
+
     public static void clear() {
         RETIRED.addAll(IMAGES.values());
         IMAGES.clear();
         SKINS.clear();
+        PENDING.clear();
+        VISIBLE.clear();
+        PREFETCHED.clear();
     }
 
     private static long checkGeneration() {
@@ -61,57 +90,113 @@ public final class PhotoRenderCache {
     }
 
     static void endFrame() {
+        if (!PENDING.isEmpty()) ClientAdvertisementChannels.checkConnection();
         checkGeneration();
+        for (var image : RETIRED) release(image);
+        RETIRED.clear();
+        if (!PENDING.isEmpty()) finishRequests();
+        VISIBLE.clear();
+        PREFETCHED.clear();
         generated = false;
-        if (needsSpace && IMAGES.size() == MAX_IMAGES) {
-            var eldest = IMAGES.values().iterator();
-            RETIRED.add(eldest.next());
-            eldest.remove();
-        }
-        needsSpace = false;
-        if (RETIRED.isEmpty()) return;
+        frame++;
+    }
 
-        // Closing a TextureTarget also unbinds the caller's framebuffer and read texture.
-        int draw = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
-        int read = GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
-        int bound = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
-        var textures = Minecraft.getInstance().getTextureManager();
-        try {
-            for (var image : RETIRED) {
-                var texture = textures.getTexture(image.texture(), null);
-                if (texture != null && texture.getId() == bound) bound = 0;
-                textures.release(image.texture());
+    private static void release(Image image) {
+        Minecraft.getInstance().getTextureManager().release(image.texture());
+        residentBytes -= image.bytes();
+    }
+
+    private static void finishRequests() {
+        // Only now are all main, mirror and GUI requests known. Keep FIFO order across frames.
+        Key current = null, next = null;
+        long visibleBytes = 0, nextBytes = 0;
+        if (!generated) {
+            for (var image : VISIBLE) visibleBytes += image.bytes();
+            for (var image : PREFETCHED) nextBytes += image.bytes();
+        }
+        var iterator = PENDING.entrySet().iterator();
+        while (iterator.hasNext()) {
+            var entry = iterator.next();
+            var request = entry.getValue();
+            var key = entry.getKey();
+            if (request.requested != frame) iterator.remove();
+            else if (!generated && current == null) {
+                if (request.visible == frame) {
+                    if (key.bytes() <= MAX_BYTES - visibleBytes) current = key;
+                } else if (next == null && key.bytes() <= MAX_BYTES - visibleBytes - nextBytes) {
+                    next = key;
+                }
             }
-            RETIRED.clear();
-        } finally {
-            com.mojang.blaze3d.platform.GlStateManager._glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, draw);
-            com.mojang.blaze3d.platform.GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, read);
-            com.mojang.blaze3d.platform.GlStateManager._bindTexture(bound);
+        }
+        var selected = current != null ? current : next;
+        if (selected == null) return;
+        long limit = MAX_BYTES - selected.bytes();
+        if (residentBytes > limit) evict(limit, false);
+        if (residentBytes > limit && current != null) evict(limit, true);
+        if (residentBytes <= limit) generate(selected, PENDING.remove(selected).photo);
+    }
+
+    private static void evict(long limit, boolean includePrefetch) {
+        var iterator = IMAGES.values().iterator();
+        while (residentBytes > limit && iterator.hasNext()) {
+            var image = iterator.next();
+            if (VISIBLE.contains(image) || !includePrefetch && PREFETCHED.contains(image)) continue;
+            iterator.remove();
+            release(image);
         }
     }
 
-    @javax.annotation.Nullable public static Image image(AdvertisingPhotoData photo, int screenWidth, int screenHeight) {
+    @javax.annotation.Nullable
+    public static Image image(AdvertisingPhotoData photo, int screenWidth, int screenHeight) {
+        return request(photo, screenWidth, screenHeight, true);
+    }
+
+    @javax.annotation.Nullable
+    static Image nextImage(AdvertisingPhotoData photo, int width, int height, float fade) {
+        return request(photo, width, height, fade > 0);
+    }
+
+    @javax.annotation.Nullable
+    private static Image request(AdvertisingPhotoData photo, int screenWidth, int screenHeight, boolean visible) {
         ClientAdvertisementChannels.checkConnection();
         long generation = checkGeneration();
         int largest = Math.max(screenWidth, screenHeight);
         int unit = Math.max(1, 512 / Math.max(1, largest));
         int width = Math.max(1, screenWidth * unit), height = Math.max(1, screenHeight * unit);
         var skin = photo.playerId() == null ? null : skin(photo.playerId());
-        var visual = photo.save(); visual.remove("PhotoId"); visual.remove("CaptureId");
-        var key = new Key(visual, width, height, skin == null ? DefaultPlayerSkin.getDefaultSkin() : skin.texture,
+        var key = new Key(photo.playerId(), photo.appearance(), photo.age(), photo.garments(), photo.pose(), photo.layout(),
+                width, height, skin == null ? DefaultPlayerSkin.getDefaultSkin() : skin.texture,
                 skin == null ? photo.appearance().armProfile() : skin.arms, generation);
-        var cached = IMAGES.get(key); if (cached != null) return cached;
-        if (generated) return null;
-        // Queued batches resolve texture names at draw time. Count retired targets until then.
-        if (IMAGES.size() + RETIRED.size() >= MAX_IMAGES) {
-            needsSpace = true;
-            return null;
+        var image = IMAGES.get(key);
+        if (image == null && visible && !generated && PENDING.isEmpty() && key.bytes() <= MAX_BYTES - residentBytes)
+            image = generate(key, photo);
+        if (image != null) {
+            if (visible) {
+                VISIBLE.add(image);
+                PREFETCHED.remove(image);
+            } else if (!VISIBLE.contains(image)) PREFETCHED.add(image);
+            return image;
         }
-        generated = true;
-        var result = render(photo, width, height, skin);
-        IMAGES.put(key, result);
-        return result;
+
+        var request = PENDING.get(key);
+        if (request == null) {
+            if (PENDING.size() >= (visible ? MAX_PENDING : MAX_PENDING / 2)) return null;
+            request = new Request(photo);
+            PENDING.put(key, request);
+        }
+        request.requested = frame;
+        if (visible) request.visible = frame;
+        return null;
     }
+
+    private static Image generate(Key key, AdvertisingPhotoData photo) {
+        generated = true;
+        var image = render(photo, key);
+        IMAGES.put(key, image);
+        residentBytes += image.bytes();
+        return image;
+    }
+
     private static Skin skin(UUID id) {
         if (SKINS.size() >= 128 && !SKINS.containsKey(id)) SKINS.remove(SKINS.keySet().iterator().next());
         var skin = SKINS.computeIfAbsent(id, Skin::new); long now = net.minecraft.Util.getMillis();
@@ -129,7 +214,9 @@ public final class PhotoRenderCache {
         }
         return skin;
     }
-    private static Image render(AdvertisingPhotoData photo, int width, int height, @javax.annotation.Nullable Skin skin) {
+    private static Image render(AdvertisingPhotoData photo, Key key) {
+        int width = key.width(), height = key.height();
+        ResourceLocation skin = key.player() == null ? null : key.skin();
         var minecraft = Minecraft.getInstance();
         int draw = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING), read = GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
         int[] viewport = new int[4]; GL11.glGetIntegerv(GL11.GL_VIEWPORT, viewport);
@@ -147,9 +234,9 @@ public final class PhotoRenderCache {
         var previousLight1 = new org.joml.Vector3f(light1.get(0), light1.get(1), light1.get(2));
         float[] clear = new float[4]; GL11.glGetFloatv(GL11.GL_COLOR_CLEAR_VALUE, clear);
         boolean depth = GL11.glIsEnabled(GL11.GL_DEPTH_TEST), blend = GL11.glIsEnabled(GL11.GL_BLEND), cull = GL11.glIsEnabled(GL11.GL_CULL_FACE);
-        TextureTarget target = null;
+        PhotoTarget target = null;
         try {
-            target = new TextureTarget(width, height, true, Minecraft.ON_OSX);
+            target = new PhotoTarget(width, height);
             RenderSystem.setShaderFogStart(1000000); RenderSystem.setShaderFogEnd(10000000);
             com.mojang.blaze3d.platform.GlStateManager._disableScissorTest(); RenderSystem.depthMask(true); RenderSystem.setShaderColor(1, 1, 1, 1);
             int rgb = photo.layout().background().tintRgb(); target.setClearColor((rgb >> 16 & 255) / 255f, (rgb >> 8 & 255) / 255f, (rgb & 255) / 255f, 1);
@@ -158,7 +245,7 @@ public final class PhotoRenderCache {
             modelView.setIdentity(); RenderSystem.applyModelViewMatrix(); RenderSystem.enableDepthTest(); RenderSystem.disableCull();
             RenderSystem.setShaderLights(new org.joml.Vector3f(0.2F, -0.5F, 1).normalize(),
                     new org.joml.Vector3f(-0.2F, 0.4F, 1).normalize());
-            ArmProfile arms = skin == null ? photo.appearance().armProfile() : skin.arms;
+            ArmProfile arms = key.arms();
             HumanoidModel<?> model = skin == null ? new CitizenModel(minecraft.getEntityModels().bakeLayer(CreateApparelClient.CITIZEN_LAYER))
                     : new PlayerModel<>(minecraft.getEntityModels().bakeLayer(arms == ArmProfile.SLIM ? ModelLayers.PLAYER_SLIM : ModelLayers.PLAYER), arms == ArmProfile.SLIM);
             pose(model, photo.pose());
@@ -178,7 +265,8 @@ public final class PhotoRenderCache {
             pose.mulPose(Axis.YP.rotationDegrees(180 + photo.layout().bodyYaw()));
             var buffers = MultiBufferSource.immediate(PHOTO_BUFFER); subject(photo, model, snapshot, pose, buffers, skin); buffers.endBatch();
             var location = ResourceLocation.fromNamespaceAndPath("createapparel", "advertising_photo/" + serial++);
-            var texture = new TargetTexture(target); minecraft.getTextureManager().register(location, texture); target = null;
+            minecraft.getTextureManager().register(location, new TargetTexture(target.getColorTextureId()));
+            target.detachColor();
             return new Image(location, width, height);
         } finally {
             if (target != null) target.destroyBuffers();
@@ -206,7 +294,7 @@ public final class PhotoRenderCache {
         part.setRotation(rotation.x() * net.minecraft.util.Mth.DEG_TO_RAD, rotation.y() * net.minecraft.util.Mth.DEG_TO_RAD, rotation.z() * net.minecraft.util.Mth.DEG_TO_RAD);
     }
     private static void subject(AdvertisingPhotoData photo, HumanoidModel<?> model, LoadoutRenderSnapshot snapshot, PoseStack pose,
-                                MultiBufferSource buffers, @javax.annotation.Nullable Skin skin) {
+                                MultiBufferSource buffers, @javax.annotation.Nullable ResourceLocation skin) {
         int light = LightTexture.FULL_BRIGHT, overlay = OverlayTexture.NO_OVERLAY; var appearance = photo.appearance();
         ClientGarmentAssets.INSTANCE.resolveBody(snapshot.armProfile(), appearance.chestProfile()).ifPresent(parts ->
                 CommonGarmentRenderer.renderHumanoidSupport(parts, model, snapshot.armProfile(), appearance.skinTone().tintRgb(), pose, buffers, light, overlay));
@@ -214,7 +302,7 @@ public final class PhotoRenderCache {
                 && snapshot.garment(GarmentSlot.TOP).isEmpty(), snapshot.garment(GarmentSlot.INNER_BOTTOM).isEmpty()).ifPresent(parts ->
                 CommonGarmentRenderer.renderHumanoidSupport(parts, model, snapshot.armProfile(), 0xFFFFFF, pose, buffers, light, overlay));
         if (skin != null) {
-            var vertices = buffers.getBuffer(RenderType.entityCutoutNoCull(skin.texture)); model.head.render(pose, vertices, light, overlay); model.hat.render(pose, vertices, light, overlay);
+            var vertices = buffers.getBuffer(RenderType.entityCutoutNoCull(skin)); model.head.render(pose, vertices, light, overlay); model.hat.render(pose, vertices, light, overlay);
         } else {
             var style = ClientCitizenAssets.INSTANCE.resolve(appearance.hairStyleId());
             var vertices = buffers.getBuffer(RenderType.entityCutoutNoCull(CitizenTextureCache.get(appearance, style)));
@@ -225,12 +313,19 @@ public final class PhotoRenderCache {
         }
         CommonGarmentRenderer.renderHumanoid(new GarmentRenderContext(model, snapshot), pose, buffers, light, overlay);
     }
-    private static final class TargetTexture extends AbstractTexture {
-        private final TextureTarget target;
-        TargetTexture(TextureTarget target) { this.target = target; id = target.getColorTextureId(); }
-        @Override public void load(ResourceManager resources) { }
-        @Override public void close() { target.destroyBuffers(); id = -1; }
+
+    private static final class PhotoTarget extends TextureTarget {
+        PhotoTarget(int width, int height) { super(width, height, true, Minecraft.ON_OSX); }
+
+        // TextureManager owns the color attachment after registration. Only the FBO and depth are temporary.
+        void detachColor() { colorTextureId = -1; }
     }
+
+    private static final class TargetTexture extends AbstractTexture {
+        TargetTexture(int color) { id = color; }
+        @Override public void load(ResourceManager resources) { }
+    }
+
     private static final class Bounds implements VertexConsumer {
         double minX = Double.POSITIVE_INFINITY, minY = Double.POSITIVE_INFINITY, maxX = Double.NEGATIVE_INFINITY, maxY = Double.NEGATIVE_INFINITY;
         @Override public VertexConsumer vertex(double x, double y, double z) { minX = Math.min(minX, x); minY = Math.min(minY, y); maxX = Math.max(maxX, x); maxY = Math.max(maxY, y); return this; }

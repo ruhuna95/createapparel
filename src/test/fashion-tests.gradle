@@ -26,6 +26,7 @@ minecraft.runs {
         workingDirectory file('run/fashion-tests/client')
         property 'forge.logging.console.level', 'info'
         property 'apparel.fashionTest.client', 'true'
+        property 'apparel.photoBatch', providers.gradleProperty('photoBatch').getOrElse('')
         property 'apparel.fashionTest.projectDir', projectDir.absolutePath
         property 'apparel.generateAdvertisementIcons', providers.gradleProperty('generateAdvertisementIcons').getOrElse('false')
         mods { "${mod_id}" { source sourceSets.fashionTest } }
@@ -51,7 +52,7 @@ if (providers.gradleProperty("tracePhotoLifetime").getOrElse("false").toBoolean(
         filesMatching('**/PhotoRenderCache.java') {
             filter { String line ->
                 line.replace('RETIRED.addAll(IMAGES.values());', 'if(!IMAGES.isEmpty()) com.mojang.logging.LogUtils.getLogger().info("PHOTO_INVALIDATE {} {}", Minecraft.getInstance().getFrameTimeNs(), IMAGES.values()); RETIRED.addAll(IMAGES.values());')
-                    .replace('textures.release(image.texture());', 'com.mojang.logging.LogUtils.getLogger().info("PHOTO_RELEASE {} {}", Minecraft.getInstance().getFrameTimeNs(), image.texture()); textures.release(image.texture());')
+                    .replace('Minecraft.getInstance().getTextureManager().release(image.texture());', 'com.mojang.logging.LogUtils.getLogger().info("PHOTO_RELEASE {} {}", Minecraft.getInstance().getFrameTimeNs(), image.texture()); Minecraft.getInstance().getTextureManager().release(image.texture());')
                     .replace('return new Image(location, width, height);', 'if(serial<=4)com.mojang.logging.LogUtils.getLogger().info("PHOTO_CREATED {} {}",minecraft.getFrameTimeNs(),location); return new Image(location, width, height);')
             }
         }

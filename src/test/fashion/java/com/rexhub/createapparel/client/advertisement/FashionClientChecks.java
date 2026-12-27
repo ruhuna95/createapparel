@@ -43,8 +43,24 @@ public final class FashionClientChecks {
     private static volatile boolean bagSaved;
     private static volatile boolean cameraOwnedPreserved;
     private static volatile boolean cameraStylesResent;
+    private static String world;
+
     private FashionClientChecks() { }
     @SubscribeEvent public static void photoFrame(TickEvent.RenderTickEvent event) {
+        if ((stage == 121 || stage == 125) && event.phase == TickEvent.Phase.END && Minecraft.getInstance().getOverlay() == null) {
+            try {
+                if (stage == 121) {
+                    if (PhotoBatchChecks.frame()) stage = 122;
+                } else if (PhotoBatchChecks.rejoined()) {
+                    LogUtils.getLogger().info("FASHION_CLIENT_QA_SUCCESS photo batch");
+                    stage = 99;
+                    Minecraft.getInstance().stop();
+                }
+            } catch (Throwable throwable) {
+                failure = throwable;
+            }
+            return;
+        }
         if (stage != 6 || event.phase != TickEvent.Phase.START || reload == null || !reload.isDone()
                 || Minecraft.getInstance().getOverlay() != null || PhotoLifetimeChecks.done()) return;
         try {
@@ -62,13 +78,35 @@ public final class FashionClientChecks {
             if (stage == 0 && mc.screen != null) {
                 stage = 1; mc.options.pauseOnLostFocus = false; mc.options.renderDistance().set(6); mc.options.simulationDistance().set(6); mc.options.guiScale().set(2);
                 org.lwjgl.glfw.GLFW.glfwSetWindowSize(mc.getWindow().getWindow(), 1280, 720); mc.resizeDisplay();
-                mc.createWorldOpenFlows().createFreshLevel("fashion-qa-" + System.nanoTime(),
+                world = "fashion-qa-" + System.nanoTime();
+                mc.createWorldOpenFlows().createFreshLevel(world,
                         new net.minecraft.world.level.LevelSettings("Fashion QA", net.minecraft.world.level.GameType.CREATIVE, false, net.minecraft.world.Difficulty.PEACEFUL,
                                 false, new net.minecraft.world.level.GameRules(), net.minecraft.world.level.WorldDataConfiguration.DEFAULT), new WorldOptions(23, false, false),
                         access -> access.registryOrThrow(Registries.WORLD_PRESET).getHolderOrThrow(WorldPresets.FLAT).value().createWorldDimensions()); return;
             }
+            if (stage == 122) {
+                stage = 123;
+                mc.level.disconnect();
+                mc.clearLevel(new net.minecraft.client.gui.screens.TitleScreen());
+                return;
+            }
+            if (stage == 123 && mc.screen instanceof net.minecraft.client.gui.screens.TitleScreen title) {
+                stage = 124;
+                ticks = 0;
+                mc.createWorldOpenFlows().loadLevel(title, world);
+                return;
+            }
             if (mc.player == null || mc.level == null || mc.getSingleplayerServer() == null) return;
+            if (stage == 124 && ++ticks >= 20) stage = 125;
+            if (stage >= 121) return;
             if (stage == 1) {
+                if (!System.getProperty("apparel.photoBatch", "").isBlank()) {
+                    stage = 121;
+                    mc.setScreen(null);
+                    mc.options.enableVsync().set(false);
+                    mc.options.framerateLimit().set(260);
+                    return;
+                }
                 stage = 2; mc.setScreen(null);
                 mc.getSingleplayerServer().execute(() -> {
                     try {

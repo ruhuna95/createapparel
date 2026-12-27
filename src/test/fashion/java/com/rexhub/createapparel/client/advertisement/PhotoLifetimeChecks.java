@@ -3,6 +3,7 @@ package com.rexhub.createapparel.client.advertisement;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.logging.LogUtils;
 import com.rexhub.createapparel.photo.AdvertisingPhotoData;
+import com.rexhub.createapparel.photo.PhotoLayout;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
@@ -19,7 +20,14 @@ final class PhotoLifetimeChecks {
     private static List<ResourceLocation> beforeReload;
     private static ResourceLocation pending;
     private static int step;
-    private static int width = 10;
+    private static int angle;
+    private static final long LIMIT = 96L << 20;
+
+    private static AdvertisingPhotoData rotated(AdvertisingPhotoData photo, int yaw) {
+        var layout = photo.layout();
+        return photo.withLayout(new PhotoLayout(layout.background(), layout.framing(), layout.aspect(),
+                layout.horizontal(), layout.vertical(), layout.mirror(), yaw));
+    }
 
     private PhotoLifetimeChecks() {}
 
@@ -50,19 +58,20 @@ final class PhotoLifetimeChecks {
             step++;
         }
         if (step == 1) {
-            if (images().size() > 32) throw new AssertionError("Photo cache overflow");
-            if (images().size() < 32) {
-                PhotoRenderCache.image(photo, width++, 7);
+            long bytes = images().values().stream().mapToLong(PhotoRenderCache.Image::bytes).sum();
+            if (bytes > LIMIT) throw new AssertionError("Photo cache overflow");
+            if (bytes <= LIMIT - (1 << 20)) {
+                PhotoRenderCache.image(rotated(photo, angle++), 1, 1);
                 return;
             }
             var eldest = images().values().iterator().next();
             submit(eldest, () -> {
-                if (PhotoRenderCache.image(photo, 79, 7) != null) throw new AssertionError("Exceeded live target limit");
+                if (PhotoRenderCache.image(rotated(photo, 359), 1, 1) != null) throw new AssertionError("Exceeded live target limit");
             });
         } else if (step == 2 || step == 3) {
-            var image = PhotoRenderCache.image(photo, 79, 7);
+            var image = PhotoRenderCache.image(rotated(photo, 359), 1, 1);
             if (image == null) return;
-            if (step == 2 && images().size() != 32) throw new AssertionError("LRU refill");
+            if (step == 2 && images().values().stream().mapToLong(PhotoRenderCache.Image::bytes).sum() > LIMIT) throw new AssertionError("LRU refill");
             submit(image, () -> {
                 if (step == 2) {
                     var connection = ClientAdvertisementChannels.class.getDeclaredField("connection");
@@ -74,11 +83,12 @@ final class PhotoLifetimeChecks {
                     generation.setAccessible(true);
                     generation.setLong(null, -1);
                 }
-                if (PhotoRenderCache.image(photo, 79, 7) != null || !images().isEmpty())
-                    throw new AssertionError("Stale key or second creation");
+                var replacement = PhotoRenderCache.image(rotated(photo, 359), 1, 1);
+                if (replacement == image || images().containsValue(image))
+                    throw new AssertionError("Stale key");
             });
         } else {
-            LogUtils.getLogger().info("PHOTO_LIFETIME_OK reload={} capacity=32 connection generation", beforeReload.size());
+            LogUtils.getLogger().info("PHOTO_LIFETIME_OK reload={} capacityMiB=96 connection generation", beforeReload.size());
             step++;
             return;
         }

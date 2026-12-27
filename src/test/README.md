@@ -215,7 +215,16 @@ python -B src/test/performance/release_report.py --prefix $prefix
 
 `.\src\test\run-multiplayer.ps1 -Offline` は専用サーバーで Client A が Mannequin の長袖を通常→腕まくり→通常に変更する。Client B では同じ ItemStack、装備とスタイルの同期、遠方の局所形状使用、256×320 画像の変化と完全復帰を確認する。出力は RunId 内の B-sleeves-41～43.png。初回・再起動の両方で A、B、server の合格印を確認する。
 
-写真の生成・提出・無効化・解放は `.\gradlew.bat runFashionTestClient -PtracePhotoLifetime=true --offline` の PHOTO_CREATED、PHOTO_SUBMIT、PHOTO_INVALIDATE、PHOTO_RELEASE で追跡する。ログの数値は getFrameTimeNs の値であり、フレーム番号ではない。通常の Fashion Client でも PhotoLifetimeChecks が再読込、32枚到達、接続識別子と資源世代の変化を検査する。予約したテクスチャが endBatch まで同じ GL ID で有効で、次フレームに登録解除されることを確認する。PHOTO_LIFETIME_OK と FASHION_CLIENT_QA_SUCCESS の両方を確認し、advertising_photo の読込失敗がないことを確認する。トレース実行中に別の Gradle ビルドを開始するとクラス出力が切り替わるため、終了後に通常の build を実行する。
+### 広告写真の寿命と同時表示
+
+写真の生成・提出・無効化・解放は `.\gradlew.bat runFashionTestClient -PtracePhotoLifetime=true --offline` の PHOTO_CREATED、PHOTO_SUBMIT、PHOTO_INVALIDATE、PHOTO_RELEASE で追跡する。ログの数値は getFrameTimeNs の値であり、フレーム番号ではない。通常の Fashion Client でも PhotoLifetimeChecks が再読込、96 MiB 到達、接続識別子と資源世代の変化を検査する。予約したテクスチャが endBatch まで同じ GL ID で有効で、次フレームに登録解除されることを確認する。PHOTO_LIFETIME_OK と FASHION_CLIENT_QA_SUCCESS の両方を確認し、advertising_photo の読込失敗がないことを確認する。トレース実行中に別の Gradle ビルドを開始するとクラス出力が切り替わるため、終了後に通常の build を実行する。
+
+`.\gradlew.bat runFashionTestClient -PphotoBatch=check --offline` は新しい検証ワールドで広告写真の同時要求を検査し、`build/photo-check.csv` に結果を出力する。記録名は photoBatch で指定する。通常の Fashion Client と別に実行する。
+
+- 1280×720、VSync 無効、FPS 無制限。600フレームの準備後、同梱写真の向きを変え、1条件320フレーム、最後の80フレームを安定区間とする。キャッシュから取得した画像を毎フレーム GUI に描画する。個別の看板やサイネージのワールド描画は通常の Fashion Client で確認する。
+- fixed は固定順、rotate は毎フレーム7件分ずらした順。mixed は半数が看板、半数がサイネージ相当で、計測の1フレームをシーン時刻の1tickとして末尾20tickのクロスフェードと次シーンを確認する。pressure は表示96枚と先読み48枚、overflow は表示112枚。pan は128フレーム目に視線を90°回転して要求を別の64枚へ切り替える。wide は512×256、他は512×512。
+- generated は生成枚数、uniqueShown は表示した現在画像の種類数、hits は全フレームの現在画像の表示成功数、minShownLast80 は安定区間の最小同時表示数。peakBytes は保持中の RGBA8 テクセルの合計最大値。fps と steadyFps は実経過時間による全体と安定区間の平均。steadyGenerated と fadeMisses は全条件で0を要求する。
+- 同じ検証ワールドへ再接続し、旧テクスチャの登録解除、待ち行列の重複排除、表示優先、不要な要求の取り消し、先読みを確認する。成功印は PHOTO_REJOIN_OK と FASHION_CLIENT_QA_SUCCESS。
 
 ## Forge 0.1.1 から 0.2.0 へのセーブ移行
 
