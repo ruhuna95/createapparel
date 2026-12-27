@@ -18,7 +18,8 @@ public final class GaugeTestSelection {
             boolean trash = Boolean.getBoolean("apparel.gaugeTest.trash");
             boolean moving = Boolean.getBoolean("apparel.gaugeTest.moving");
             boolean performance = Boolean.getBoolean("apparel.gaugeTest.performance");
-            GameTestRegistry.getAllTestFunctions().removeIf(test -> performance ? !test.getBatchName().equals("citizen_performance")
+            GameTestRegistry.getAllTestFunctions().removeIf(test -> System.getProperty("phase0") != null ? !test.getBatchName().equals("apparel_baseline")
+                    : performance ? !test.getBatchName().equals("citizen_performance")
                     : moving ? !test.getBatchName().equals("citizen_moving_restart")
                     : scale ? !test.getBatchName().equals("citizen_scale")
                     : trash ? !test.getBatchName().equals("citizen_trash_compat")

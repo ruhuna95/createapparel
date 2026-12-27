@@ -55,6 +55,18 @@ if (providers.gradleProperty('gaugeTrash').getOrElse('false').toBoolean()) {
     }
 }
 
+if (providers.gradleProperty('gaugeEmbeddium').getOrElse('false').toBoolean()) {
+    repositories {
+        exclusiveContent {
+            forRepository { flatDir { name = 'DisplayMods'; dirs 'run/gauge-tests/dependencies' } }
+            filter { includeVersion 'local.display', 'embeddium', '0.3.31+mc1.20.1' }
+        }
+    }
+    dependencies {
+        gaugeTestRuntimeOnly fg.deobf('local.display:embeddium:0.3.31+mc1.20.1')
+    }
+}
+
 def animatorMod = 'local.pose:player-animation-lib-forge:1.0.2-rc1+1.20'
 def taczMod = 'local.pose:tacz-forge-1.20.1:1.2.0-hotfix2'
 def poseDirs = [file('run/gauge-tests/dependencies'), file('build/pose-mods')]
@@ -102,7 +114,9 @@ tasks.matching { it.name == 'runTaCZClient' }.configureEach {
 def gaugeTestRunId = providers.gradleProperty('gaugeTestRunId').getOrElse("${System.currentTimeMillis()}")
 if (!(gaugeTestRunId ==~ /[A-Za-z0-9_-]+/)) throw new GradleException('Invalid gaugeTestRunId')
 def gaugeTestServerDirectory = file("run/gauge-tests/server-${gaugeTestRunId}")
-def gaugeTestClientDirectory = file('run/gauge-tests/client')
+def phase0 = providers.gradleProperty('phase0').isPresent()
+def gaugeTestClientDirectory = file(phase0 ? 'run/performance/client' : 'run/gauge-tests/client')
+if (phase0 || project.findProperty('bench_flex')?.startsWith('material_') || project.findProperty('bench_flex') in ['verify', 'vertex_before', 'vertex_verify', 'vertex_lod']) apply from: 'src/test/performance/benchmark.gradle'
 minecraft.runs {
     taCZClient {
         parent minecraft.runs.client
@@ -111,6 +125,15 @@ minecraft.runs {
     }
     gaugeTestServer {
         parent minecraft.runs.gameTestServer
+        if (phase0) {
+            property 'phase0', project.property('phase0')
+            property 'apparel.gaugeTest.projectDir', projectDir.absolutePath
+            ['seconds','warmup','repeat','mode','batch','major'].each { key ->
+                if (project.hasProperty("bench_${key}")) property "bench.${key}", project.property("bench_${key}")
+            }
+            jvmArgs '-Xms3G','-Xmx7G'
+            if (project.findProperty('bench_counters') == 'true') args '--mixin', 'apparel.counters.mixins.json'
+        }
         workingDirectory gaugeTestServerDirectory
         property 'apparel.gaugeTest.server', 'true'
         property 'apparel.gaugeTest.scale', providers.gradleProperty('gaugeScale').getOrElse('false')
@@ -135,6 +158,19 @@ minecraft.runs {
     }
     gaugeTestClient {
         parent minecraft.runs.client
+        if (phase0) {
+            property 'phase0', project.property('phase0')
+            ['seconds','warmup','height','repeat','mode','batch','frames','world','shot','major'].each { key ->
+                if (project.hasProperty("bench_${key}")) property "bench.${key}", project.property("bench_${key}")
+            }
+            jvmArgs '-Xms3G', '-Xmx7G'
+            property 'bench.flex', providers.gradleProperty('bench_flex').getOrElse('default')
+            if (project.findProperty('bench_mode') == 'profile') {
+                args '--mixin', 'apparel.perf.mixins.json'
+                if (project.findProperty('bench_flex')?.startsWith('material_')) args '--mixin', 'apparel.material.mixins.json'
+            }
+            if (project.findProperty('bench_counters') == 'true') args '--mixin', 'apparel.counters.mixins.json'
+        }
         workingDirectory gaugeTestClientDirectory
         property 'forge.logging.console.level', 'info'
         property 'apparel.gaugeTest.projectDir', projectDir.absolutePath
@@ -168,7 +204,7 @@ tasks.matching { it.name == 'runGaugeTestClient' }.configureEach {
     doFirst { ext.gaugeClientStartedAt = System.currentTimeMillis() }
     doLast {
         def log = new File(gaugeTestClientDirectory, 'logs/latest.log')
-        def marker = providers.gradleProperty('gaugeDisplayPerformance').getOrElse('false').toBoolean() ? 'DISPLAY_PERFORMANCE_CLIENT_PASSED'
+        def marker = phase0 ? 'PHASE0_COMPLETE' : providers.gradleProperty('gaugeDisplayPerformance').getOrElse('false').toBoolean() ? 'DISPLAY_PERFORMANCE_CLIENT_PASSED'
                 : providers.gradleProperty('gaugeRenderClient').getOrElse('false').toBoolean() ? 'CITIZEN_RENDER_CLIENT_PASSED'
                 : providers.gradleProperty('gaugeSkipClipboard').getOrElse('false').toBoolean() ? 'CITIZEN_GAUGE_CLIENT_PARTIAL_PASSED' : 'CITIZEN_GAUGE_CLIENT_PASSED'
         if (!log.isFile() || log.lastModified() < gaugeClientStartedAt || !log.getText('UTF-8').contains(marker)

@@ -26,6 +26,50 @@ public final class CitizenRenderClientChecks {
     private static LoadoutRenderSnapshot snapshot;
     private static ClientGarmentAssets.ResolvedPart oldPart;
     private static net.minecraft.client.renderer.texture.DynamicTexture oldTexture;
+    private static net.minecraft.client.renderer.texture.DynamicTexture previousPage;
+
+    private static void checkPage(Minecraft mc) throws Exception {
+        var page = CitizenMaterials.class.getDeclaredField("page");
+        var live = CitizenMaterials.class.getDeclaredField("LIVE");
+        live.setAccessible(true);
+        page.setAccessible(true);
+        previousPage = (net.minecraft.client.renderer.texture.DynamicTexture) page.get(null);
+        var entries = (Map<?, ?>) live.get(null);
+        if (previousPage == null || entries.isEmpty() || entries.size() > 225)
+            throw new AssertionError("Invalid material page size " + entries.size());
+        var image = Objects.requireNonNull(previousPage.getPixels());
+        int bodies = 0, heads = 0;
+        for (var pair : entries.entrySet()) {
+            var texture = mc.getTextureManager().getTexture((net.minecraft.resources.ResourceLocation) pair.getKey());
+            var id = (net.minecraft.resources.ResourceLocation) pair.getKey();
+            if (id.getPath().startsWith("dynamic/citizen/")) heads++;
+            if (texture instanceof net.minecraft.client.renderer.texture.DynamicTexture dynamic) {
+                checkPixels(image, pair.getValue(), Objects.requireNonNull(dynamic.getPixels()));
+            } else {
+                try (var input = mc.getResourceManager().getResourceOrThrow(id).open();
+                     var source = com.mojang.blaze3d.platform.NativeImage.read(input)) {
+                    checkPixels(image, pair.getValue(), source);
+                    bodies++;
+                }
+            }
+        }
+        if (java.util.Arrays.stream(CitizenMaterials.class.getDeclaredFields()).anyMatch(f -> f.getName().equals("HEADS"))
+                && (heads == 0 || heads > 128 || bodies < 2 || bodies > 4)) throw new AssertionError("Body/head slots " + bodies + "/" + heads);
+        LogUtils.getLogger().info("CITIZEN_MATERIAL_PAGE_PASSED tiles={} body={} heads={} borders=true", entries.size(), bodies, heads);
+    }
+
+    private static void checkPixels(com.mojang.blaze3d.platform.NativeImage image, Object tile,
+                                    com.mojang.blaze3d.platform.NativeImage src) throws Exception {
+        var field = tile.getClass().getDeclaredField("index");
+        field.setAccessible(true);
+        int index = field.getInt(tile);
+        int w = src.getWidth(), h = src.getHeight();
+        for (int y = -1; y <= h; y++) for (int x = -1; x <= w; x++)
+            if (image.getPixelRGBA(index % 15 * 66 + 1 + x, index / 15 * 66 + 1 + y)
+                    != src.getPixelRGBA((x+w)%w, (y+h)%h)) throw new AssertionError("Invalid tile " + index);
+
+    }
+
     private CitizenRenderClientChecks() { }
 
     @SubscribeEvent public static void tick(TickEvent.ClientTickEvent event) {
@@ -79,12 +123,14 @@ public final class CitizenRenderClientChecks {
                         CITIZENS.get(0).citizenState().appearance().armProfile(), CITIZENS.get(0).citizenState().appearance().chestProfile());
                 oldPart = snapshot.garment(com.rexhub.createapparel.garment.GarmentSlot.TOP).orElseThrow().parts().get(0);
                 oldTexture = (net.minecraft.client.renderer.texture.DynamicTexture) mc.getTextureManager().getTexture(snapshot.texture(oldPart));
+                if (RenderReferenceChecks.PHASE3) checkPage(mc);
                 generation = ClientGarmentAssets.INSTANCE.generation();
                 reload = mc.reloadResourcePacks(); stage = 3; return;
             }
             if (stage == 3) {
                 if (!reload.isDone()) return;
                 reload.join();
+                if (previousPage != null && previousPage.getPixels() != null) throw new AssertionError("Old material page retained");
                 var next = snapshot.garment(com.rexhub.createapparel.garment.GarmentSlot.TOP).orElseThrow().parts().get(0);
                 if (ClientGarmentAssets.INSTANCE.generation() <= generation || next.model() == oldPart.model() || oldTexture.getPixels() != null)
                     throw new AssertionError("Reload retained old geometry or texture pixels");

@@ -1,0 +1,15 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.rexhub.createapparel.perf.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "client": [
+    "MaterialRequests",
+    "MaterialBatches",
+    "MaterialTransfer",
+    "MaterialCalls"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

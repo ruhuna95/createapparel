@@ -1,0 +1,55 @@
+if (project.findProperty('phase0') == 'Mship') {
+    def cached = new File(gradle.gradleUserHomeDir, 'caches/forge_gradle/deobf_dependencies/maven/modrinth')
+    ['valkyrien-skies':'1.20.1-forge-2.4.11','kotlin-for-forge':'4.11.0'].each { mod, version ->
+        def mapped = version + '_mapped_parchment_2023.09.03-1.20.1'
+        def jarFile = new File(cached, "${mod}/${mapped}/${mod}-${mapped}.jar")
+        if (!jarFile.isFile()) throw new GradleException("Missing VS2 test runtime: " + jarFile)
+        dependencies.add('gaugeTestRuntimeOnly', files(jarFile))
+    }
+}
+
+def initial = project.findProperty('bench_flex') == 'material_initial'
+def scratch = file(initial ? 'build/performance/original' : 'build/performance/harness')
+sourceSets.gaugeTest.java.srcDir 'src/test/performance/client'
+sourceSets.gaugeTest.resources.srcDir 'src/test/performance/resources'
+sourceSets.main.java.destinationDirectory.set(new File(scratch, 'classes'))
+sourceSets.gaugeTest.java.destinationDirectory.set(new File(scratch, 'gauge'))
+def generated = new File(scratch, 'generated')
+def instrument = tasks.register('preparePhase0', Exec) {
+    inputs.dir 'src/main/java'
+    if (initial) {
+        inputs.file 'src/test/performance/initial.py'
+        inputs.dir 'src/test/performance/java'
+        inputs.dir 'src/test/performance/client'
+        inputs.dir 'src/test/gauge/java'
+    }
+    inputs.files 'src/test/performance/instrument.py','src/test/performance/hooks.py','src/test/performance/stages.py'
+    def mode = providers.gradleProperty('bench_mode').getOrElse('performance')
+    inputs.property 'mode', mode
+    outputs.dir generated
+    def counters = providers.gradleProperty('bench_counters').getOrElse('false')
+    inputs.property 'counters', counters
+    def flex = providers.gradleProperty('bench_flex').getOrElse('default')
+    inputs.property 'flex', flex
+    inputs.files 'src/test/performance/occlusion.py', 'src/test/performance/support.py'
+    inputs.files 'src/test/performance/mannequin.py','src/test/performance/near.py'
+    if (flex in ['material_base6','material_manparts','material_manpage']) inputs.file 'docs-private/ai-context/performance/v0.2.0/matsup2.zip'
+    else if (flex == 'material_base5') inputs.file 'docs-private/ai-context/performance/v0.2.0/matoc2.zip'
+    else if (flex.startsWith('material_')) inputs.file 'docs-private/ai-context/performance/v0.2.0/vert2.zip'
+    if (flex == 'rack_before') inputs.file 'docs-private/ai-context/performance/v0.2.0/flex2.zip'
+    if (flex.startsWith('vertex_')) inputs.file 'docs-private/ai-context/performance/v0.2.0/rack2.zip'
+    commandLine 'python', '-B', 'src/test/performance/instrument.py', generated, mode, counters, flex
+}
+if (initial) {
+    sourceSets.main.java.setSrcDirs([new File(generated, 'main')])
+    sourceSets.gaugeTest.java.setSrcDirs([new File(generated, 'client')])
+} else {
+    sourceSets.main.java.setSrcDirs([generated, 'src/test/performance/java'])
+}
+tasks.named('compileJava', JavaCompile) {
+    dependsOn instrument
+    destinationDirectory.set(new File(scratch, 'classes'))
+}
+tasks.withType(Jar).configureEach {
+    doFirst { throw new GradleException('Use a separate Gradle invocation to package Apparel') }
+}

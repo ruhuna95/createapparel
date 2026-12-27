@@ -163,6 +163,27 @@ public final class MultiplayerServerChecks {
                 }
                 case 3 -> {
                     if (!acknowledged()) return;
+                    var display=(Mannequin) Objects.requireNonNull(level.getEntity(MANNEQUIN));
+                    a.teleportTo(level,BASE.getX()+4.5,BASE.getY()+1,BASE.getZ()+4.5,0,0);
+                    b.teleportTo(level,BASE.getX()-5.5,BASE.getY()+1,BASE.getZ()-5.5,0,0);
+                    NetworkHooks.openScreen(a,new net.minecraft.world.SimpleMenuProvider(
+                            (id, inventory, viewer) -> new com.rexhub.createapparel.menu.MannequinMenu(id,inventory,display),
+                            display.getDisplayName()), buffer -> buffer.writeVarInt(display.getId()));
+                    publish(server,41,"stand-normal",true);
+                }
+                case 41,42 -> {
+                    if (!acknowledged()) return;
+                    var display=(Mannequin) Objects.requireNonNull(level.getEntity(MANNEQUIN));
+                    var style=display.mannequinState().loadout().styleState(GarmentSlot.TOP);
+                    var expected=stage==41?"rolled":"normal";
+                    if(!expected.equals(style.styles().getOrDefault("sleeves","normal"))) return;
+                    publish(server,stage+1,"stand-"+expected,true);
+                }
+                case 43 -> {
+                    if(!acknowledged()) return;
+                    a.closeContainer();
+                    near(a,level,0);
+                    near(b,level,1);
                     var hanger = (WallHangerBlockEntity) level.getBlockEntity(HANGER);
                     Objects.requireNonNull(hanger).take(a);
                     MultiplayerProbe.require(hanger.insert(new ItemStack(ModItems.PULLOVER_HOODIE.get()), false), "Replace hanger garment");
@@ -272,6 +293,7 @@ public final class MultiplayerServerChecks {
         mannequin.setUUID(MANNEQUIN);
         mannequin.moveTo(BASE.getX() + 4.5, BASE.getY() + 1, BASE.getZ() + 6.5, 180, 0);
         mannequin.mannequinState().loadout().setStackInSlot(GarmentSlot.TOP.ordinal(), new ItemStack(ModItems.SHIRT_LONGSLEEVES.get()));
+        mannequin.mannequinState().loadout().setStackInSlot(GarmentSlot.BOTTOM.ordinal(), new ItemStack(ModItems.DENIM_PANTS.get()));
         MultiplayerProbe.require(level.addFreshEntity(mannequin), "Mannequin spawn");
         var manager = CitizenRouteManager.get(level);
         UUID previous = null;

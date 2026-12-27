@@ -114,6 +114,15 @@ public final class MultiplayerClientChecks {
                 }
                 if (stage == 13 || role.equals("B")) mc.setScreen(null);
             }
+            if(stage>=41 && stage<=43) {
+                if(role.equals("A") && stage<43) {
+                    if(!MultiplayerProbe.marked("B-stage-"+stage)
+                            || !(mc.player.containerMenu instanceof com.rexhub.createapparel.menu.MannequinMenu menu)) return;
+                    ModNetwork.updateMannequin(com.rexhub.createapparel.network.MannequinActionPacket.style(
+                            menu.containerId,GarmentSlot.TOP,"sleeves",stage==41?"rolled":"normal"));
+                }
+                if(role.equals("B") && !SleeveImages.check(mc,plan.getCompound("Fixture").getUUID("Mannequin"),stage)) return;
+            }
             MultiplayerProbe.mark(role + "-stage-" + stage, plan.getString("Name"));
             if (stage == 4) beforeDeath = mc.player;
             acknowledged = stage;
