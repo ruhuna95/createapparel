@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.NativeImage;
 import com.rexhub.createapparel.CreateApparel;
 import com.rexhub.createapparel.client.garment.ClientGarmentAssets.GarmentPartModel;
 import com.rexhub.createapparel.client.garment.ClientGarmentAssets.ResolvedTextures;
+import com.rexhub.createapparel.client.renderer.MannequinGeometry;
 import com.rexhub.createapparel.garment.GarmentAppearance;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.DynamicTexture;
@@ -23,6 +24,7 @@ public final class RuntimeGarmentTextureCache {
     private static final RenderResourceCache<CacheKey, ResourceLocation> CACHE = new RenderResourceCache<>(1024,
             texture -> {
                 Minecraft.getInstance().getTextureManager().release(texture);
+                CitizenMaterials.release(texture);
                 FREE_TEXTURE_IDS.addLast(texture);
             });
     private static final AtomicInteger NEXT_TEXTURE_ID = new AtomicInteger();
@@ -65,11 +67,15 @@ public final class RuntimeGarmentTextureCache {
 
     public static void clear() {
         CACHE.clear();
+        CitizenMaterials.clear();
+        MannequinGeometry.clear();
         SOURCES.clear();
     }
 
     public static void endFrame() {
         CACHE.endFrame();
+        CitizenMaterials.endFrame();
+        MannequinGeometry.endFrame();
     }
 
     public static final class TextureReference {

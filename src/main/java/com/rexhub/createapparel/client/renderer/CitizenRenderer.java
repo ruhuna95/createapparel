@@ -3,16 +3,21 @@ package com.rexhub.createapparel.client.renderer;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import com.rexhub.createapparel.client.CreateApparelClient;
+import com.rexhub.createapparel.client.citizen.CitizenHairStyle;
 import com.rexhub.createapparel.client.citizen.ClientCitizenAssets;
+import com.rexhub.createapparel.client.garment.ApparelRenderFrame;
+import com.rexhub.createapparel.client.garment.CitizenMaterials;
 import com.rexhub.createapparel.client.garment.CitizenTextureCache;
 import com.rexhub.createapparel.client.garment.ClientGarmentAssets;
-import com.rexhub.createapparel.client.garment.GarmentRenderContext;
+import com.rexhub.createapparel.client.garment.FlexibleGeometryCache;
 import com.rexhub.createapparel.client.garment.LoadoutRenderSnapshot;
 import com.rexhub.createapparel.client.model.CitizenModel;
 import com.rexhub.createapparel.entity.Citizen;
+import com.rexhub.createapparel.entity.CitizenAppearance;
 import com.rexhub.createapparel.garment.GarmentSlot;
+import java.util.List;
+import java.util.WeakHashMap;
 import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.entity.LivingEntityRenderer;
@@ -20,7 +25,6 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.item.ItemStack;
-import java.util.WeakHashMap;
 
 public final class CitizenRenderer extends EntityRenderer<Citizen> {
     private static int previewDepth;
@@ -47,13 +51,20 @@ public final class CitizenRenderer extends EntityRenderer<Citizen> {
             var appearance = state.appearance();
             var cached = snapshots.get(entity);
             long generation = ClientGarmentAssets.INSTANCE.generation();
-            if (cached == null || cached.revision() != state.revision() || cached.generation() != generation) {
+            if (cached == null || cached.generation() != generation || cached.hairGeneration != ClientCitizenAssets.INSTANCE.generation()
+                    || !cached.appearance.equals(appearance)
+                    || (cached.revision != state.revision() && !cached.snapshot.matches(state.loadout()))) {
                 var source = new LoadoutRenderSnapshot(state.loadout(), appearance.armProfile(), appearance.chestProfile());
-                int previousLod = cached == null ? -1 : cached.lod;
-                cached = new CachedLoadout(state.revision(), generation, source);
-                cached.lod = previousLod;
+                if (cached != null) FlexibleGeometryCache.forget(cached.snapshot());
+                var previous = cached;
+                cached = new CachedLoadout(generation, source, appearance, model);
+                if (previous != null) {
+                    cached.lod = previous.lod;
+                    cached.reflectionLods = previous.reflectionLods;
+                }
                 snapshots.put(entity, cached);
             }
+            cached.revision = state.revision();
             var snapshot = cached.snapshot();
             var mirrors = com.rexhub.createapparel.client.mirror.MirrorRenderManager.INSTANCE;
             boolean reflection = mirrors.isRenderingReflection();
@@ -73,31 +84,25 @@ public final class CitizenRenderer extends EntityRenderer<Citizen> {
             }
             int overlay = LivingEntityRenderer.getOverlayCoords(entity, 0);
             model.apply(entity, partialTick);
-            var frame = new com.rexhub.createapparel.client.garment.ApparelRenderFrame(snapshot::garment, model, lod);
+            var frame = new ApparelRenderFrame(cached.equipment, model, lod);
             poseStack.pushPose();
             poseStack.mulPose(Axis.YP.rotationDegrees(180 - Mth.rotLerp(partialTick, entity.yBodyRotO, entity.yBodyRot)));
             float scale = CitizenModel.BODY_SCALE * entity.getScale();
             poseStack.scale(-scale, -scale, scale);
             poseStack.translate(0, -1.5, 0);
-            ClientGarmentAssets.INSTANCE.resolveBody(appearance.armProfile(), appearance.chestProfile()).ifPresent(parts ->
-                    CommonGarmentRenderer.renderHumanoidSupport(parts, model, appearance.armProfile(), appearance.skinTone().tintRgb(),
-                            poseStack, buffer, light, overlay, frame.pose()));
-            ClientGarmentAssets.INSTANCE.resolveDefaultUnderwear(appearance.chestProfile(),
-                    snapshot.garment(GarmentSlot.INNER_TOP).isEmpty() && snapshot.garment(GarmentSlot.TOP).isEmpty(),
-                    snapshot.garment(GarmentSlot.INNER_BOTTOM).isEmpty()).ifPresent(parts ->
-                    CommonGarmentRenderer.renderHumanoidSupport(parts, model, appearance.armProfile(), 0xFFFFFF,
-                            poseStack, buffer, light, overlay, frame.pose()));
-            var style = ClientCitizenAssets.INSTANCE.resolve(appearance.hairStyleId());
-            var vertices = buffer.getBuffer(RenderType.entityCutoutNoCull(CitizenTextureCache.get(appearance, style)));
+            var materials = lod > 0 && previewDepth == 0 ? CitizenMaterials.wrap(buffer) : buffer;
+            CommonGarmentRenderer.renderHumanoidSupport(cached.body, model, appearance.armProfile(), appearance.skinTone().tintRgb(),
+                    poseStack, materials, light, overlay, frame.pose());
+            CommonGarmentRenderer.renderHumanoidSupport(cached.underwear, model, appearance.armProfile(), 0xFFFFFF,
+                    poseStack, materials, light, overlay, frame.pose());
+            var style = cached.hair;
+            var vertices = CitizenMaterials.head(materials, CitizenTextureCache.get(appearance, style));
             model.head.render(poseStack, vertices, light, overlay);
-            boolean covered = snapshot.garment(GarmentSlot.HEAD).isPresent()
-                    || java.util.Arrays.stream(GarmentSlot.values()).map(snapshot::garment).flatMap(java.util.Optional::stream)
-                    .flatMap(garment -> garment.parts().stream()).anyMatch(part -> part.semanticName().equals("hood_up"));
+            boolean covered = cached.parts.covered;
             if (style.hatPolicy().showHat(covered)) model.hat.render(poseStack, vertices, light, overlay);
             if (style.hatPolicy().showExtra(covered)) style.geometry().ifPresent(extra ->
                     extra.renderHeadAttached(poseStack, vertices, light, overlay, model.head, style.hatPolicy().showHat(covered)));
-            CommonGarmentRenderer.renderHumanoid(new GarmentRenderContext(model, snapshot, lod, frame),
-                    poseStack, buffer, light, overlay);
+            CommonGarmentRenderer.renderCitizen(cached.parts, frame, snapshot, model, poseStack, materials, light, overlay);
             var display = entity.shoppingVisual().item();
             var main = display.isEmpty() ? entity.getMainHandItem() : display;
             boolean left = entity.getMainArm() == HumanoidArm.LEFT;
@@ -115,18 +120,36 @@ public final class CitizenRenderer extends EntityRenderer<Citizen> {
     }
 
     private static final class CachedLoadout {
-        private final long revision, generation;
+        private long revision;
+        private final long generation, hairGeneration;
+        private final CitizenAppearance appearance;
+        private final CitizenHairStyle hair;
+        private final List<ClientGarmentAssets.ResolvedSupportPart> body, underwear;
+        private final CommonGarmentRenderer.CitizenParts parts;
+        private final ApparelRenderFrame.Equipment equipment;
         private final LoadoutRenderSnapshot snapshot;
         private int lod = -1;
         private java.util.WeakHashMap<Object, Integer> reflectionLods;
-        private CachedLoadout(long revision, long generation, LoadoutRenderSnapshot snapshot) {
-            this.revision = revision; this.generation = generation; this.snapshot = snapshot;
+        private CachedLoadout(long generation, LoadoutRenderSnapshot snapshot, CitizenAppearance appearance, CitizenModel model) {
+            this.generation = generation;
+            this.snapshot = snapshot;
+            this.appearance = appearance;
+            hairGeneration = ClientCitizenAssets.INSTANCE.generation();
+            hair = ClientCitizenAssets.INSTANCE.resolve(appearance.hairStyleId());
+            equipment = new ApparelRenderFrame.Equipment(snapshot::garment);
+            parts = new CommonGarmentRenderer.CitizenParts(model, snapshot);
+            body = ClientGarmentAssets.INSTANCE.resolveBody(appearance.armProfile(), appearance.chestProfile()).orElse(List.of());
+            underwear = ClientGarmentAssets.INSTANCE.resolveDefaultUnderwear(appearance.chestProfile(),
+                    snapshot.garment(GarmentSlot.INNER_TOP).isEmpty() && snapshot.garment(GarmentSlot.TOP).isEmpty(),
+                    snapshot.garment(GarmentSlot.INNER_BOTTOM).isEmpty()).orElse(List.of());
         }
-        private long revision() { return revision; }
         private long generation() { return generation; }
         private LoadoutRenderSnapshot snapshot() { return snapshot; }
     }
-    public void forget(Citizen entity) { snapshots.remove(entity); }
+    public void forget(Citizen entity) {
+        var previous = snapshots.remove(entity);
+        if (previous != null) FlexibleGeometryCache.forget(previous.snapshot());
+    }
 
     public static void withPreview(Runnable render) {
         com.mojang.blaze3d.systems.RenderSystem.assertOnRenderThread();

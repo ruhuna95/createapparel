@@ -116,6 +116,11 @@ public final class CreateApparelClient {
     }
 
     @SubscribeEvent
+    public static void bakeRackModels(ModelEvent.ModifyBakingResult event) {
+        com.rexhub.createapparel.client.renderer.RackBlockModel.bake(event.getModels());
+    }
+
+    @SubscribeEvent
     public static void registerAdditionalModels(ModelEvent.RegisterAdditional event) {
         for (var entry : ShoppingBags.ITEMS) {
             var id = entry.getId();

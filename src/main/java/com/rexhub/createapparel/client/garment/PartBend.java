@@ -22,6 +22,13 @@ public final class PartBend {
         rotation = new Matrix4f().translation(x, y, z).rotate(angle, ax, 0, az).translate(-x, -y, -z);
     }
 
+    boolean sameTransform(PartBend other) {
+        return limb == other.limb && Float.compare(x, other.x) == 0 && Float.compare(y, other.y) == 0
+                && Float.compare(z, other.z) == 0 && Float.compare(halfHeight, other.halfHeight) == 0
+                && Float.compare(shearX, other.shearX) == 0 && Float.compare(shearZ, other.shearZ) == 0
+                && rotation.equals(other.rotation);
+    }
+
     public float jointY() {
         return y;
     }

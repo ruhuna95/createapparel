@@ -1,9 +1,12 @@
 package com.rexhub.createapparel.client.renderer;
 
+import com.rexhub.createapparel.client.garment.FlexibleGeometryCache;
 import com.rexhub.createapparel.client.garment.GarmentRenderContext;
+import com.rexhub.createapparel.client.garment.HangerGarment;
 import com.rexhub.createapparel.client.garment.GarmentRenderSource;
 import com.rexhub.createapparel.client.garment.ResolvedApparelState;
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.rexhub.createapparel.client.garment.CitizenMaterials;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
 import com.rexhub.createapparel.apparel.ArmProfile;
@@ -17,7 +20,6 @@ import com.rexhub.createapparel.client.garment.ClientGarmentAssets.Rotation;
 import com.rexhub.createapparel.client.garment.ClientGarmentAssets.Vec3;
 import com.rexhub.createapparel.client.garment.RuntimeGarmentTextureCache;
 import com.rexhub.createapparel.client.garment.FlatGarmentGeometry;
-import com.rexhub.createapparel.client.garment.ClientGarmentAssets;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.ItemDisplayContext;
 import com.rexhub.createapparel.client.garment.GarmentHemGeometry;
@@ -76,6 +78,36 @@ public final class CommonGarmentRenderer {
         }
     }
 
+    static final class CitizenParts {
+        private record Layer(GarmentSlot slot, ResolvedGarment garment, HumanoidPartPose[] attachments) {}
+        private final List<Layer> layers = new java.util.ArrayList<>();
+        final boolean covered;
+
+        CitizenParts(HumanoidModel<?> model, GarmentRenderSource source) {
+            boolean hood = false;
+            for (var slot : ResolvedApparelState.RENDER_ORDER) {
+                var garment = source.garment(slot).orElse(null);
+                if (garment == null) continue;
+                var attachments = new HumanoidPartPose[garment.parts().size()];
+                for (int i = 0; i < attachments.length; i++) {
+                    var part = garment.parts().get(i);
+                    hood |= part.semanticName().equals("hood_up");
+                    attachments[i] = humanoidGarmentPose(model, source.armProfile(), part);
+                }
+                layers.add(new Layer(slot, garment, attachments));
+            }
+            covered = hood || source.garment(GarmentSlot.HEAD).isPresent();
+        }
+    }
+
+    static void renderCitizen(CitizenParts parts, ApparelRenderFrame frame, GarmentRenderSource source,
+                              HumanoidModel<?> model, PoseStack stack, MultiBufferSource buffer, int light, int overlay) {
+        for (var layer : parts.layers) {
+            drawGarment(layer.garment, layer.slot, frame, source, model, source.armProfile(), stack,
+                    buffer, light, overlay, layer.attachments);
+        }
+    }
+
     public static void renderFirstPersonArm(FirstPersonApparelState.ArmParts parts,
                                            ApparelRenderSnapshot snapshot, HumanoidArm side, ModelPart arm,
                                            PoseStack poseStack, MultiBufferSource buffer, int light, int overlay) {
@@ -123,7 +155,7 @@ public final class CommonGarmentRenderer {
         applyItemShape(poseStack, garment.definition().defaultSlot(), displayContext, geometry.scaleZ());
         renderCentered(garment, new Vec3(0, 0, 0), geometry.originalBounds().center(), 1,
                 poseStack, buffer, packedLight, packedOverlay, RenderType::entityCutoutNoCull, RenderType::entityTranslucent,
-                displayContext);
+                displayContext, null);
         poseStack.popPose();
     }
 
@@ -146,12 +178,15 @@ public final class CommonGarmentRenderer {
 
     public static void renderHanger(ItemStack stack, PoseStack poseStack, MultiBufferSource buffer,
                                     int packedLight, int packedOverlay) {
-        ClientGarmentAssets.INSTANCE.resolve(stack).ifPresent(garment -> {
-            var flat = FlatGarmentGeometry.cachedHanger(garment.parts());
-            var attachment = FlatGarmentGeometry.hangerAttachmentPoint(garment.parts());
-            renderCentered(garment, new Vec3(0, 0, 0), attachment, flat.scaleZ(),
-                    poseStack, buffer, packedLight, packedOverlay, RenderType::entityCutoutNoCull, RenderType::entityTranslucent);
-        });
+        var prepared = HangerGarment.prepare(stack);
+        if (prepared != null) renderPreparedHanger(prepared, poseStack, buffer, packedLight, packedOverlay);
+    }
+
+    static void renderPreparedHanger(HangerGarment prepared, PoseStack poseStack, MultiBufferSource buffer,
+                                     int packedLight, int packedOverlay) {
+        renderCentered(prepared.garment(), new Vec3(0, 0, 0), prepared.attachment(), prepared.depth(),
+                poseStack, buffer, packedLight, packedOverlay, RenderType::entityCutoutNoCull, RenderType::entityTranslucent,
+                ItemDisplayContext.NONE, prepared.textures());
     }
 
     public static void renderPreview(ResolvedGarment garment, PoseStack poseStack,
@@ -171,26 +206,29 @@ public final class CommonGarmentRenderer {
                                        int packedLight, int packedOverlay, Function<ResourceLocation, RenderType> renderType,
                                        Function<ResourceLocation, RenderType> translucentRenderType) {
         renderCentered(garment, anchor, center, scaleZ, poseStack, buffer, packedLight, packedOverlay,
-                renderType, translucentRenderType, ItemDisplayContext.NONE);
+                renderType, translucentRenderType, ItemDisplayContext.NONE, null);
     }
 
     private static void renderCentered(ResolvedGarment garment, Vec3 anchor, Vec3 center, float scaleZ,
                                        PoseStack poseStack, MultiBufferSource buffer,
                                        int packedLight, int packedOverlay, Function<ResourceLocation, RenderType> renderType,
                                        Function<ResourceLocation, RenderType> translucentRenderType,
-                                       ItemDisplayContext displayContext) {
+                                       ItemDisplayContext displayContext,
+                                       @Nullable List<RuntimeGarmentTextureCache.TextureReference> textures) {
         poseStack.pushPose();
         poseStack.translate(anchor.x(), anchor.y(), anchor.z());
         poseStack.scale(MODEL_UNIT, MODEL_UNIT, MODEL_UNIT);
         mirrorItemX(poseStack);
         poseStack.scale(1, 1, scaleZ);
         poseStack.translate(-center.x(), -center.y(), -center.z());
-        for (ResolvedPart part : garment.parts()) {
+        for (int i = 0; i < garment.parts().size(); i++) {
+            var part = garment.parts().get(i);
             poseStack.pushPose();
             applyItemPartShape(poseStack, garment.definition().defaultSlot(), displayContext, part);
             renderPart(
                     part.model(),
-                    RuntimeGarmentTextureCache.get(part.model(), part.textures(), garment.data()),
+                    textures == null ? RuntimeGarmentTextureCache.get(part.model(), part.textures(), garment.data())
+                            : textures.get(i).get(),
                     PartMapping.item(),
                     poseStack,
                     buffer,
@@ -238,12 +276,22 @@ public final class CommonGarmentRenderer {
             int packedLight,
             int packedOverlay
     ) {
+        drawGarment(garment, slot, frame, snapshot, playerModel, armProfile, poseStack, buffer,
+                packedLight, packedOverlay, null);
+    }
+
+    private static void drawGarment(ResolvedGarment garment, GarmentSlot slot, ApparelRenderFrame frame,
+                                    GarmentRenderSource snapshot, HumanoidModel<?> playerModel, ArmProfile armProfile,
+                                    PoseStack poseStack, MultiBufferSource buffer, int packedLight, int packedOverlay,
+                                    @Nullable HumanoidPartPose[] attachments) {
         poseStack.pushPose();
         poseStack.scale(MODEL_UNIT, MODEL_UNIT, MODEL_UNIT);
+        int index = 0;
         for (ResolvedPart part : garment.parts()) {
             ResourceLocation texture = snapshot.texture(part);
+            if (buffer instanceof CitizenMaterials materials) materials.prepare(part.model(), texture);
             poseStack.pushPose();
-            var attachment = humanoidGarmentPose(playerModel, armProfile, part);
+            var attachment = attachments == null ? humanoidGarmentPose(playerModel, armProfile, part) : attachments[index++];
             attachment.apply(poseStack, frame.pose());
             var bend = frame.pose().bend(attachment.part());
             var envelope = frame.envelope(part.model());
@@ -252,10 +300,11 @@ public final class CommonGarmentRenderer {
             } else if (frame.skirtSlope().isPresent() && part.model().hemGeometry().applies(
                     part.semanticName(), slot, frame.skirtSlope().get())) {
                 renderFlexiblePart(part.model(), texture, frame.skirtSlope().get().forSlot(slot),
-                        poseStack, buffer, packedLight, packedOverlay, WHITE, attachment, bend);
+                        poseStack, buffer, packedLight, packedOverlay, WHITE, attachment, bend,
+                        snapshot, part, slot, frame.pose());
             } else if (bend != null) {
                 renderFlexiblePart(part.model(), texture, null, poseStack, buffer, packedLight, packedOverlay,
-                        WHITE, attachment, bend);
+                        WHITE, attachment, bend, snapshot, part, slot, frame.pose());
             } else {
                 renderPart(part.model(), texture, PartMapping.humanoidGarment(),
                         poseStack, buffer, packedLight, packedOverlay, WHITE);
@@ -323,24 +372,33 @@ public final class CommonGarmentRenderer {
     private static void renderFlexiblePart(GarmentPartModel part, ResourceLocation texture,
                                            @Nullable GarmentHemGeometry.Slope slope, PoseStack poseStack,
                                            MultiBufferSource buffer, int packedLight, int packedOverlay, int tint,
-                                           HumanoidPartPose attachment, @Nullable PartBend bend) {
+                                           HumanoidPartPose attachment, @Nullable PartBend bend,
+                                           @Nullable GarmentRenderSource source, @Nullable ResolvedPart resolved,
+                                           @Nullable GarmentSlot slot, @Nullable HumanoidRenderPose pose) {
         var type = slope == null && part.translucent() ? RenderType.entityTranslucent(texture) : RenderType.entityCutoutNoCull(texture);
         VertexConsumer vertices = buffer.getBuffer(type);
         var buffers = ENVELOPE_BUFFERS.get();
-        if (buffers.inUse) buffers = new EnvelopeBuffers();
+        boolean nested = buffers.inUse;
+        if (nested) buffers = new EnvelopeBuffers();
         buffers.inUse = true;
         try {
-            renderFlexibleQuads(part, slope, poseStack.last(), vertices, packedLight, packedOverlay, tint, attachment, bend, buffers.quad);
+            float joint = bend == null ? Float.NaN : BODY_HEIGHT - attachment.restY - bend.jointY();
+            var quads = slope == null ? part.hemGeometry().bendQuads(joint) : part.hemGeometry().quads(slope, joint);
+            if (!nested && source != null && resolved != null && slot != null && pose != null
+                    && FlexibleGeometryCache.render(source, resolved, slot, pose, quads, slope, bend,
+                    attachment.restX, attachment.restY, attachment.restZ, buffers.scratch, poseStack.last(),
+                    vertices, packedLight, packedOverlay, tint)) return;
+            renderFlexibleQuads(quads, part, slope, poseStack.last(), vertices, packedLight, packedOverlay,
+                    tint, attachment, bend, buffers.quad);
         } finally {
             buffers.inUse = false;
         }
     }
 
-    private static void renderFlexibleQuads(GarmentPartModel part, @Nullable GarmentHemGeometry.Slope slope,
+    private static void renderFlexibleQuads(List<GarmentHemGeometry.Quad> quads,
+                                            GarmentPartModel part, @Nullable GarmentHemGeometry.Slope slope,
                                             PoseStack.Pose pose, VertexConsumer vertices, int packedLight, int packedOverlay,
                                             int tint, HumanoidPartPose attachment, @Nullable PartBend bend, Vector3f[] points) {
-        float joint = bend == null ? Float.NaN : BODY_HEIGHT - attachment.restY - bend.jointY();
-        var quads = slope == null ? part.hemGeometry().bendQuads(joint) : part.hemGeometry().quads(slope, joint);
         for (var quad : quads) {
             for (int i = 0; i < 4; i++) {
                 var p = quad.points().get(i);
@@ -389,6 +447,7 @@ public final class CommonGarmentRenderer {
         poseStack.pushPose();
         poseStack.scale(MODEL_UNIT, MODEL_UNIT, MODEL_UNIT);
         for (ResolvedSupportPart part : parts) {
+            if (buffer instanceof CitizenMaterials materials) materials.prepareSupport(part.model(), part.textureFile());
             var supportPose = humanoidSupportPose(playerModel, armProfile, part.model());
             poseStack.pushPose();
             if (pose == null) supportPose.apply(poseStack);
@@ -399,7 +458,7 @@ public final class CommonGarmentRenderer {
                         poseStack, buffer, packedLight, packedOverlay, tintRgb);
             } else {
                 renderFlexiblePart(part.model(), part.textureFile(), null, poseStack, buffer,
-                        packedLight, packedOverlay, tintRgb, supportPose, bend);
+                        packedLight, packedOverlay, tintRgb, supportPose, bend, null, null, null, null);
             }
             poseStack.popPose();
         }

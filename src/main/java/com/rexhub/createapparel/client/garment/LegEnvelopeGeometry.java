@@ -124,6 +124,32 @@ public final class LegEnvelopeGeometry {
         return leg.m01() * leg.m01() + leg.m02() * leg.m02() > tolerance * tolerance;
     }
 
+    static final class Input {
+        private final Matrix4f right = new Matrix4f(), left = new Matrix4f();
+        private boolean useLegTop, seated;
+        private float torsoBottom, torsoFront, rightRearSlope, leftRearSlope;
+
+        boolean matches(LegEnvelopeGeometry legs) {
+            return useLegTop == legs.useLegTop && seated == legs.seated
+                    && Float.compare(torsoBottom, legs.torsoBottom) == 0
+                    && Float.compare(torsoFront, legs.torsoFront) == 0
+                    && right.equals(legs.right) && left.equals(legs.left)
+                    && Float.compare(rightRearSlope, legs.crouchingRearSlopes[0]) == 0
+                    && Float.compare(leftRearSlope, legs.crouchingRearSlopes[1]) == 0;
+        }
+
+        void set(LegEnvelopeGeometry legs) {
+            right.set(legs.right);
+            left.set(legs.left);
+            useLegTop = legs.useLegTop;
+            seated = legs.seated;
+            torsoBottom = legs.torsoBottom;
+            torsoFront = legs.torsoFront;
+            rightRearSlope = legs.crouchingRearSlopes[0];
+            leftRearSlope = legs.crouchingRearSlopes[1];
+        }
+    }
+
     float garmentMargin() { return garmentMargin; }
     boolean usesLegTop() { return useLegTop; }
     boolean seated() { return seated; }

@@ -1,5 +1,7 @@
 package com.rexhub.createapparel.client.apparel;
 
+import com.rexhub.createapparel.client.garment.FlexibleGeometryCache;
+
 import com.rexhub.createapparel.apparel.ApparelInventory;
 import com.rexhub.createapparel.apparel.ArmProfile;
 import com.rexhub.createapparel.apparel.ChestProfile;
@@ -55,7 +57,12 @@ public final class ClientApparelInventories {
                 chestProfile,
                 skinTone
         ));
-        RENDER_SNAPSHOTS.remove(playerId);
+        discardSnapshot(playerId);
+    }
+
+    private static void discardSnapshot(int playerId) {
+        var previous = RENDER_SNAPSHOTS.remove(playerId);
+        if (previous != null) FlexibleGeometryCache.forget(previous);
     }
 
     public static ApparelRenderSnapshot snapshot(Player player) {
@@ -66,6 +73,7 @@ public final class ClientApparelInventories {
     private static ApparelRenderSnapshot snapshot(int playerId, ArmProfile armProfile) {
         ApparelRenderSnapshot existing = RENDER_SNAPSHOTS.get(playerId);
         if (existing != null && existing.armProfile() == armProfile) return existing;
+        if (existing != null) FlexibleGeometryCache.forget(existing);
         return RENDER_SNAPSHOTS.compute(playerId, (ignored, previous) -> {
             PlayerApparelState state = STATE_BY_PLAYER.get(playerId);
             return state == null
@@ -139,12 +147,13 @@ public final class ClientApparelInventories {
 
     static void remove(int playerId) {
         STATE_BY_PLAYER.remove(playerId);
-        RENDER_SNAPSHOTS.remove(playerId);
+        discardSnapshot(playerId);
     }
 
     static void clear() {
         STATE_BY_PLAYER.clear();
         RENDER_SNAPSHOTS.clear();
+        FlexibleGeometryCache.clear();
         activePreview = null;
         RuntimeGarmentTextureCache.clear();
         FlatGarmentGeometry.clearCache();
