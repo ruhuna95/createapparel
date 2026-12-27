@@ -44,6 +44,15 @@ public final class FashionClientChecks {
     private static volatile boolean cameraOwnedPreserved;
     private static volatile boolean cameraStylesResent;
     private FashionClientChecks() { }
+    @SubscribeEvent public static void photoFrame(TickEvent.RenderTickEvent event) {
+        if (stage != 6 || event.phase != TickEvent.Phase.START || reload == null || !reload.isDone()
+                || Minecraft.getInstance().getOverlay() != null || PhotoLifetimeChecks.done()) return;
+        try {
+            PhotoLifetimeChecks.frame(photo);
+        } catch (Throwable throwable) {
+            failure = throwable;
+        }
+    }
     @SubscribeEvent public static void tick(TickEvent.ClientTickEvent event) {
         if (!Boolean.getBoolean("apparel.fashionTest.client") || event.phase != TickEvent.Phase.END || stage == 99) return;
         var mc = Minecraft.getInstance(); if (mc.getOverlay() != null) return;
@@ -160,10 +169,12 @@ public final class FashionClientChecks {
             if (stage == 5) {
                 if (!(mc.screen instanceof PhotographyScreen screen) || !checkCamera(mc, screen)) return;
                 screenshot("fashion-photography-gui.png"); generation = com.rexhub.createapparel.client.garment.ClientGarmentAssets.INSTANCE.generation();
+                PhotoLifetimeChecks.remember();
                 mc.player.closeContainer(); reload = mc.reloadResourcePacks(); stage = 6; ticks = 0; return;
             }
             if (stage == 6) {
                 if (!reload.isDone()) return; reload.join();
+                if (!PhotoLifetimeChecks.done()) return;
                 var returned = mc.player.getInventory().getItem(10);
                 if (!returned.is(com.rexhub.createapparel.init.ModItems.T_SHIRT.get()) || !returned.hasTag() || !returned.getTag().getBoolean("CameraTrial"))
                     throw new AssertionError("Closing did not synchronize the original owned clothing");

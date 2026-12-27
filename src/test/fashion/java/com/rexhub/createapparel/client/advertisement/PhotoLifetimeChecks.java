@@ -1,0 +1,110 @@
+package com.rexhub.createapparel.client.advertisement;
+
+import com.mojang.blaze3d.vertex.BufferBuilder;
+import com.mojang.logging.LogUtils;
+import com.rexhub.createapparel.photo.AdvertisingPhotoData;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.LightTexture;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.resources.ResourceLocation;
+import org.lwjgl.opengl.GL11;
+
+import java.util.List;
+import java.util.Map;
+
+final class PhotoLifetimeChecks {
+    private static final BufferBuilder BUFFER = new BufferBuilder(1024);
+    private static List<ResourceLocation> beforeReload;
+    private static ResourceLocation pending;
+    private static int step;
+    private static int width = 10;
+
+    private PhotoLifetimeChecks() {}
+
+    private static Map<?, PhotoRenderCache.Image> images() throws ReflectiveOperationException {
+        var field = PhotoRenderCache.class.getDeclaredField("IMAGES");
+        field.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        var images = (Map<?, PhotoRenderCache.Image>) field.get(null);
+        return images;
+    }
+
+    static void remember() throws ReflectiveOperationException {
+        beforeReload = images().values().stream().map(PhotoRenderCache.Image::texture).toList();
+        if (beforeReload.isEmpty()) throw new AssertionError("No photos before reload");
+    }
+
+    static boolean done() { return step == 5; }
+
+    static void frame(AdvertisingPhotoData photo) throws ReflectiveOperationException {
+        var textures = Minecraft.getInstance().getTextureManager();
+        if (pending != null) {
+            if (textures.getTexture(pending, null) != null) throw new AssertionError("Texture retained " + pending);
+            pending = null;
+        }
+        if (step == 0) {
+            for (var id : beforeReload)
+                if (textures.getTexture(id, null) != null) throw new AssertionError("Stale after reload " + id);
+            step++;
+        }
+        if (step == 1) {
+            if (images().size() > 32) throw new AssertionError("Photo cache overflow");
+            if (images().size() < 32) {
+                PhotoRenderCache.image(photo, width++, 7);
+                return;
+            }
+            var eldest = images().values().iterator().next();
+            submit(eldest, () -> {
+                if (PhotoRenderCache.image(photo, 79, 7) != null) throw new AssertionError("Exceeded live target limit");
+            });
+        } else if (step == 2 || step == 3) {
+            var image = PhotoRenderCache.image(photo, 79, 7);
+            if (image == null) return;
+            if (step == 2 && images().size() != 32) throw new AssertionError("LRU refill");
+            submit(image, () -> {
+                if (step == 2) {
+                    var connection = ClientAdvertisementChannels.class.getDeclaredField("connection");
+                    connection.setAccessible(true);
+                    connection.set(null, new Object());
+                    ClientAdvertisementChannels.checkConnection();
+                } else {
+                    var generation = PhotoRenderCache.class.getDeclaredField("lastGeneration");
+                    generation.setAccessible(true);
+                    generation.setLong(null, -1);
+                }
+                if (PhotoRenderCache.image(photo, 79, 7) != null || !images().isEmpty())
+                    throw new AssertionError("Stale key or second creation");
+            });
+        } else {
+            LogUtils.getLogger().info("PHOTO_LIFETIME_OK reload={} capacity=32 connection generation", beforeReload.size());
+            step++;
+            return;
+        }
+        step++;
+    }
+
+    private interface Invalidation {
+        void run() throws ReflectiveOperationException;
+    }
+
+    private static void submit(PhotoRenderCache.Image image, Invalidation invalidation) throws ReflectiveOperationException {
+        pending = image.texture();
+        var textures = Minecraft.getInstance().getTextureManager();
+        var original = textures.getTexture(pending, null);
+        int id = original.getId();
+        var buffers = MultiBufferSource.immediate(BUFFER);
+        var vertices = buffers.getBuffer(step == 2 ? RenderType.entityTranslucent(pending) : RenderType.entityCutoutNoCull(pending));
+        for (int i = 0; i < 4; i++) {
+            int u = i == 1 || i == 2 ? 1 : 0;
+            int v = i >= 2 ? 1 : 0;
+            vertices.vertex(u, v, 0).color(255, 255, 255, 255).uv(u, v)
+                    .overlayCoords(OverlayTexture.NO_OVERLAY).uv2(LightTexture.FULL_BRIGHT).normal(0, 0, 1).endVertex();
+        }
+        invalidation.run();
+        if (textures.getTexture(pending, null) != original || !GL11.glIsTexture(id)) throw new AssertionError("Early release");
+        buffers.endBatch();
+        if (textures.getTexture(pending, null) != original || original.getId() != id) throw new AssertionError("Changed during draw");
+    }
+}

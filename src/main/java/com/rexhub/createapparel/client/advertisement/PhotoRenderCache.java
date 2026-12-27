@@ -33,6 +33,8 @@ import java.util.*;
 public final class PhotoRenderCache {
     public record Image(ResourceLocation texture, int width, int height) { }
     private record Key(net.minecraft.nbt.CompoundTag visual, int width, int height, ResourceLocation skin, ArmProfile arms, long generation) { }
+    private static final int MAX_IMAGES = 32;
+    private static final List<Image> RETIRED = new ArrayList<>();
     private static final LinkedHashMap<Key, Image> IMAGES = new LinkedHashMap<>(16, 0.75F, true);
     private static final Map<UUID, Skin> SKINS = new HashMap<>();
     private static final BufferBuilder PHOTO_BUFFER = new BufferBuilder(262144);
@@ -40,15 +42,57 @@ public final class PhotoRenderCache {
         ResourceLocation texture; ArmProfile arms; long nextRefresh;
         Skin(UUID id) { texture = DefaultPlayerSkin.getDefaultSkin(id); arms = DefaultPlayerSkin.getSkinModelName(id).equals("slim") ? ArmProfile.SLIM : ArmProfile.CLASSIC; }
     }
-    private static long serial, lastGeneration = -1, lastFrame;
-    private static int generated;
+    private static long serial, lastGeneration = -1;
+    private static boolean generated, needsSpace;
     private PhotoRenderCache() { }
     public static void clear() {
-        for (var image : IMAGES.values()) Minecraft.getInstance().getTextureManager().release(image.texture()); IMAGES.clear(); SKINS.clear();
+        RETIRED.addAll(IMAGES.values());
+        IMAGES.clear();
+        SKINS.clear();
     }
+
+    private static long checkGeneration() {
+        long generation = ClientGarmentAssets.INSTANCE.generation();
+        if (lastGeneration != generation) {
+            clear();
+            lastGeneration = generation;
+        }
+        return generation;
+    }
+
+    static void endFrame() {
+        checkGeneration();
+        generated = false;
+        if (needsSpace && IMAGES.size() == MAX_IMAGES) {
+            var eldest = IMAGES.values().iterator();
+            RETIRED.add(eldest.next());
+            eldest.remove();
+        }
+        needsSpace = false;
+        if (RETIRED.isEmpty()) return;
+
+        // Closing a TextureTarget also unbinds the caller's framebuffer and read texture.
+        int draw = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
+        int read = GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
+        int bound = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
+        var textures = Minecraft.getInstance().getTextureManager();
+        try {
+            for (var image : RETIRED) {
+                var texture = textures.getTexture(image.texture(), null);
+                if (texture != null && texture.getId() == bound) bound = 0;
+                textures.release(image.texture());
+            }
+            RETIRED.clear();
+        } finally {
+            com.mojang.blaze3d.platform.GlStateManager._glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, draw);
+            com.mojang.blaze3d.platform.GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, read);
+            com.mojang.blaze3d.platform.GlStateManager._bindTexture(bound);
+        }
+    }
+
     @javax.annotation.Nullable public static Image image(AdvertisingPhotoData photo, int screenWidth, int screenHeight) {
-        var minecraft = Minecraft.getInstance(); long generation = ClientGarmentAssets.INSTANCE.generation();
-        if (generation != lastGeneration) { clear(); lastGeneration = generation; }
+        ClientAdvertisementChannels.checkConnection();
+        long generation = checkGeneration();
         int largest = Math.max(screenWidth, screenHeight);
         int unit = Math.max(1, 512 / Math.max(1, largest));
         int width = Math.max(1, screenWidth * unit), height = Math.max(1, screenHeight * unit);
@@ -57,11 +101,15 @@ public final class PhotoRenderCache {
         var key = new Key(visual, width, height, skin == null ? DefaultPlayerSkin.getDefaultSkin() : skin.texture,
                 skin == null ? photo.appearance().armProfile() : skin.arms, generation);
         var cached = IMAGES.get(key); if (cached != null) return cached;
-        long frame = minecraft.getFrameTimeNs();
-        if (frame != lastFrame) { lastFrame = frame; generated = 0; }
-        if (generated >= 1) return null; generated++;
-        var result = render(photo, width, height, skin); IMAGES.put(key, result);
-        while (IMAGES.size() > 32) { var iterator = IMAGES.entrySet().iterator(); var old = iterator.next().getValue(); iterator.remove(); minecraft.getTextureManager().release(old.texture()); }
+        if (generated) return null;
+        // Queued batches resolve texture names at draw time. Count retired targets until then.
+        if (IMAGES.size() + RETIRED.size() >= MAX_IMAGES) {
+            needsSpace = true;
+            return null;
+        }
+        generated = true;
+        var result = render(photo, width, height, skin);
+        IMAGES.put(key, result);
         return result;
     }
     private static Skin skin(UUID id) {

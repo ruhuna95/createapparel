@@ -40,3 +40,34 @@ tasks.matching { it.name == 'runFashionTestClient' }.configureEach {
         }
     }
 }
+
+if (providers.gradleProperty("tracePhotoLifetime").getOrElse("false").toBoolean()) {
+    def scratch = file('build/performance/phase8/photo')
+    def generated = new File(scratch, 'generated')
+    def prepare = tasks.register('preparePhotoTrace', Sync) {
+        from 'src/main/java'
+        into generated
+        filteringCharset = 'UTF-8'
+        filesMatching('**/PhotoRenderCache.java') {
+            filter { String line ->
+                line.replace('RETIRED.addAll(IMAGES.values());', 'if(!IMAGES.isEmpty()) com.mojang.logging.LogUtils.getLogger().info("PHOTO_INVALIDATE {} {}", Minecraft.getInstance().getFrameTimeNs(), IMAGES.values()); RETIRED.addAll(IMAGES.values());')
+                    .replace('textures.release(image.texture());', 'com.mojang.logging.LogUtils.getLogger().info("PHOTO_RELEASE {} {}", Minecraft.getInstance().getFrameTimeNs(), image.texture()); textures.release(image.texture());')
+                    .replace('return new Image(location, width, height);', 'if(serial<=4)com.mojang.logging.LogUtils.getLogger().info("PHOTO_CREATED {} {}",minecraft.getFrameTimeNs(),location); return new Image(location, width, height);')
+            }
+        }
+        filesMatching('**/AdvertisementPanelRenderer.java') {
+            filter { String line ->
+                line.replace('draw(panel, pose, buffers, light, fallback, image.texture(), 255);', 'if(image.texture().getPath().equals("advertising_photo/0"))com.mojang.logging.LogUtils.getLogger().info("PHOTO_SUBMIT {} {}",net.minecraft.client.Minecraft.getInstance().getFrameTimeNs(),panel.kind()); draw(panel, pose, buffers, light, fallback, image.texture(), 255);')
+            }
+        }
+    }
+    sourceSets.main.java.setSrcDirs([generated])
+    sourceSets.main.java.destinationDirectory.set(new File(scratch, 'classes'))
+    tasks.named('compileJava', JavaCompile) {
+        dependsOn prepare
+        destinationDirectory.set(new File(scratch,'classes'))
+    }
+    tasks.withType(Jar).configureEach {
+        doFirst { throw new GradleException('Run photo lifetime checks separately') }
+    }
+}
