@@ -1,5 +1,233 @@
 # 自動検証
 
+## v0.2.0 性能ベースライン
+
+Windows、Java 17、Python 3.12 でリポジトリ直下から実行する。デスクトップの解像度を確認し、計測中はゲームのウィンドウを移動・最小化せず、ほかの高負荷処理を停止する。各起動で専用の平坦 World を作成する。F-shop は `run/client1/saves/shop` のコピーを使用する。
+
+```powershell
+python -B src/test/performance/run.py check-profile E-check-profile --batch smoke --seconds 2 --frames 30 --warmup 80
+python -B src/test/performance/run.py --batch baseline
+python -B src/test/performance/run.py B B-profile --batch followup
+python -B src/test/performance/summary.py
+python -B src/test/performance/archive.py --batch baseline
+.\gradlew.bat runGaugeTestClient --offline -PjeiEnabled=false "-Pphase0=C100,CA03" -Pbench_mode=profile -Pbench_batch=detail
+.\gradlew.bat runGaugeTestServer --offline -PjeiEnabled=false "-Pphase0=S06,Q50" -Pbench_mode=profile -Pbench_batch=detail
+```
+
+- 条件と反復対象は [run.py](performance/run.py) の SUITES で定義する。A は空、B は Citizen、C は鏡、D は展示物、E は専用 GameTest Server、F は複合。接尾辞 `-profile` は詳細計測、`-hd` は 1080p。`E-coins-profile` と `F-shop` は `run/commerce/dependencies/numismatics-1.1.0.jar` を使用する。一括起動では依存 MOD またはコピー元 World がない任意条件をスキップする。
+- `C-detail-profile` は視点間共有と Panel、`E-actions-profile` は買い物・配送経路・貯金、`repeat` は主要 6 条件の別起動。通貨ありは batch 末尾に `-coins`、再測定は `-extra`（base の場合だけ additional）が付く。`E-counters-profile` と `network-counters-profile` は `-counters` に分け、ワールド参照、商業処理、同期対象の符号化量を追加計測する。実行時間を通常の窓と混ぜない。
+- 保管は計測した HEAD と設定を維持したまま実行する。`archive.py` が該当 batch 群の JSON、PNG、環境設定、テスト用コードを ZIP に収め、集計 CSV とともに `docs-private/ai-context/performance/v0.2.0/` に保存する。同一 HEAD・batch は更新される。個別のログ が必要なら build 配下から別途退避する。
+- `E-route-profile` は 2 地区間の WALK。既存の Gauge 規模試験を併用した場合は、その計測ログ抜粋を `build/performance/phase0/<batch>/gauge-scale.txt` に置くと ZIP に同梱できる。
+- 既定は 200 tick 安定化後、実時間 30 秒かつ 1,000 フレーム以上。サーバーは 30 秒かつ 600 tick 以上。主要条件は 3 回、偶数回は逆順。テスト短縮用の引数は `--warmup`、`--seconds`、`--frames`。Gradle では `-Pbench_warmup`、`-Pbench_seconds`、`-Pbench_frames`、`-Pbench_height`、`-Pbench_repeat`、`-Pbench_major`、`-Pbench_shot=true` を指定できる。
+- 出力は `build/performance/phase0/<batch>/<モードと条件>/<ID>-<反復番号>.json`。完了時にファイル名を確定する。中断後は同じコマンドで再開できる。コミット、設定、実行環境を変更した場合は必ず別の batch 名にする。出力先の親ディレクトリを `clean` 前に退避する。
+- フレームと tick は ns、GC は ms、メモリは byte。`timers` は呼出回数・子込み ns・計測した子を除く ns、`match` は比較回数・一致回数・連続一致区間数・最長一致数。`lodMainMirror` は主画面 LOD0～3、次に反射 LOD0～3。`count` は累計で、集計 CSV の `n.` はフレームあたり。`gpuMs0` は主画面の描画イベント全体、`gpuMs1` 以降は深度別の renderLevel 1 回あたり。Low は遅い順に ceil(N×割合) フレームの平均時間の逆数。パーセンタイルは昇順の ceil(N×分位) 番目を取る。
+- `-Pphase0` 時だけ生成用コピーと計測クラスを `build/performance/harness` でコンパイルする。計測用 Gradle 起動は jar タスクと分ける。フックの対象が変わると生成時に停止するため、対象ブロックと計測境界を確認して `hooks.py` を更新する。
+
+## v0.2.0 flexible 描画比較
+
+基準コミット `e17732421910` がローカルの Git に存在する作業ツリーで、上記の計測環境を使用する。通常窓と詳細窓は各 11 条件、3 方式、3 巡。1 方式・1 巡ごとに Minecraft JVM を分ける。実測の目安は全体で約 3 時間半。実装変更後は新しい `--batch` を選ぶ。
+
+```powershell
+python -B src/test/performance/flex.py --batch flex1
+python -B src/test/performance/flex_report.py --batch flex1
+python -B src/test/performance/flex.py --batch flexqa --variants verify --rounds 1 --modes profile --seconds 6 --frames 30 --cases C100 CA01F CA03 CA04 CA05 CA10 CG06 DM_32_layer W06 W08 MVD CFIT
+.\gradlew.bat runGaugeTestClient --offline -PjeiEnabled=false -PgaugeRenderClient=true -PgaugePoseMods=all -Pbench_flex=verify
+python -B src/test/performance/flex_report.py --batch flex1 --archive
+```
+
+- `off` は基準の CommonGarmentRenderer をテスト用の生成先に展開する。`mesh` は同一描画内の位置共有を使用し、毎回再計算する。`on` は製品経路。詳細窓では比較対象を揃えるため、面単位のサンプリングを外し、Part ごとのヒット・ミスと計算・送信時間を計測する。
+- `verify` は各 Part を毎回計算した頂点列と照合してから実際の Consumer に送る。CFIT は同じ Citizen の体型を 20 tick ごと、装備を 40 tick ごとに変更。MVD は対向鏡。模擬 World の比較と、互換 MOD 入りの描画 QA は独立して実行する。QA の依存 JAR は playerAnimator の手順を参照する。
+- `--rounds 2`、`--modes performance` 等で絞り込める。再開には同じコマンドを使う。生データは `build/performance/phase0/<batch>-<方式>-<巡>/`、途中集計は `build/performance/phase1/`。CSV は各窓と中央値の 2 種類。SavedPct は各巡の OFF と比較した短縮率の中央値、WorstPct は最小短縮率。flexTotal は主画面と反射の合計 ms/frame、publishAvg は同じ面の平均公開間隔 ms。
+- `--archive` は全 198 窓が揃ってから `docs-private/ai-context/performance/v0.2.0/` に同名の比較 CSV と原本 ZIP を書く。ZIP の production.diff は基準からの追跡ファイル差分。新規 Java は別途同じツリー構成で収録する。性能比較と短時間の属性検証は別 batch で管理する。
+
+## v0.2.0 Rack・Hanger 描画比較
+
+Phase 1 最終版の `docs-private/ai-context/performance/v0.2.0/flex2.zip` とローカルの Git `e17732421910` を使用する。before は両者から比較対象の Java を build 内に復元する。after は作業ツリー。製品ソースへ計測処理を書き込まない。新しい実装の計測には別の batch 名を指定する。
+
+```powershell
+python -B src/test/performance/rack.py --batch rack2
+python -B src/test/performance/rack_report.py --batch rack2
+java src/test/performance/RackPixels.java rack2
+python -B src/test/performance/rack.py --batch rackmall2 --rounds 4 5 --modes performance --cases W06 W08
+python -B src/test/performance/rack.py --batch rackmove --variants after --rounds 1 --modes profile --warmup 260 --seconds 6 --frames 100 --cases RQA
+.\gradlew.bat runGaugeTestClient --offline -PjeiEnabled=false -PgaugeEmbeddium=true '-Pphase0=DR_1_edit_sale,RQA' -Pbench_batch=rackemb2 -Pbench_flex=rack_after -Pbench_mode=performance -Pbench_warmup=260 -Pbench_seconds=6 -Pbench_frames=100 -Pbench_height=720 -Pbench_shot=true
+python -B src/test/performance/rack_report.py --batch rack2 --archive --qa rackmove-after-1 rackemb2 rackmall2-before-4 rackmall2-after-4 rackmall2-before-5 rackmall2-after-5 racktrial-before-1 rackstatic-after-1 racktrial-after-1
+```
+
+- 10 条件 × 2 方式 × 通常・詳細 × 3 巡。各組の条件順は共通。2 巡目は逆順、3 巡目は後半から開始する。通常と詳細で方式の起動順を反転する。中断時は同じコマンドで検証済みの JSON を再利用する。`--cases DR_128 DR_128_sale`、`--rounds 1`、`--modes profile` で絞り込める。
+- 検証 World の草地を固定するため randomTickSpeed は 0。条件切り替え時に残った PackageEntity を撤去し、単体試験の終了時に 0 件を確認する。DR_128 は各台に長袖 1 着。DR_128_manual と DR_128_sale は同じ店と T シャツで全使用可能 Slot を埋める。DR_1_tag_sale だけ照準を合わせて HUD を有効にする。詳細窓の DR_128 は安定化中に 12 セクションを 9 巡再構築し、計測後に本体の renderBatched を 5 回慣らして 15 回記録する。通常計測とは分離する。
+- RQA は隣接チャンクの通常・クリップ混在、床・壁、品替え、鏡、移動構造物、リロード前後の照明・頂点照合用。最後のケースとして実行する。DR_1_edit_sale は在庫、価格、対象選択、登録状態、陳列の切り替えを検証する。いずれも 260 tick 以上。Embeddium 試験時は [Forge 1.20.1 用 0.3.31](https://modrinth.com/mod/embeddium/version/UTbfe5d1) の `embeddium-0.3.31+mc1.20.1.jar` を `run/gauge-tests/dependencies/` に置く。
+- 生データは `build/performance/phase0/rack*`、集計は `build/performance/phase2/`。`--archive` は全 120 件の成立を検査し、CSV と ZIP を `docs-private/ai-context/performance/v0.2.0/` に保存する。追加の QA・予備試験は `--qa` で保存済みのディレクトリを指定する。ZIP の production.diff は e17732421910 からの追跡ファイル差分。未追跡の新規 Java は元のパスで同梱する。
+
+## v0.2.0 衣装頂点送信の比較
+
+比較元は `docs-private/ai-context/performance/v0.2.0/rack2.zip` と Git の e17732421910。出力は `build/performance/phase0/vert*`、一時集計は `build/performance/phase3/`。新規試験は下記の batch 名をすべて未使用の名前に変える。同じ引数で再開すると検証済み JSON の窓を再利用する。
+
+```powershell
+python -B src/test/performance/vertices.py --batch vert2
+python -B src/test/performance/vertices.py --batch vert2 --rounds 4 5 --modes performance --cases C100 W06 W08
+python -B src/test/performance/vertices.py --batch vertcost --variants split split_after raw after --modes profile --cases C500 W06 W08 --seconds 12 --frames 120
+python -B src/test/performance/vertices.py --batch vertprobe --rounds 1 --variants split_after split lod after chain uv before --modes profile --cases C100 C500 CA03 CG06 DM_32 DX_128 W06 W08 --seconds 7 --frames 70
+python -B src/test/performance/vertices.py --batch vertcompat --embeddium --variants before after --cases C500 CA03 CG06 W06 W08 --seconds 12 --frames 120
+python -B src/test/performance/vertices.py --batch vertfinalqa --variants verify --rounds 1 --modes profile --cases C100 CA03 CA04 CA05 CG06 CFIT DM_32_layer W06 W08 --seconds 5 --frames 25
+python -B src/test/performance/vertices.py --batch vertattrs --embeddium --variants attributes --rounds 1 --modes profile --cases C100 CA03 CG06 W06 W08 --seconds 6 --frames 25
+python -B src/test/performance/vertices.py --batch vertfixed --variants before after --modes performance --cases CA01F --seconds 6 --frames 80
+java src/test/performance/RackPixels.java vert2 performance-720-200-30-1000 C100 C500 CG06 DM_32 DX_128
+java src/test/performance/RackPixels.java vertfixed performance-720-200-6-80 CA01F
+python -B src/test/performance/vertex_report.py --batch vert2 --archive --extra vertprobe vertcost vert1 vertcompat vertfinalqa vertattrs vertfixed
+```
+
+- 通常と詳細は独立した JVM。before は保存済みソースを作業用ディレクトリへ復元する。after は製品、lod は同じ送信処理に遠距離用の簡略 Mesh を適用する。各 8 条件、3 巡。偶数巡は起動順と主な条件順を反転、3 巡目は後半から開始。通常と詳細でも起動順を反転する。World 設定と基本窓は Rack と共通。単体シーンの残留箱またはドロップ品は測定失敗とする。
+- split と split_after は実際の入力を作業配列に分けて位置、法線、UV、送信を計測する詳細専用の条件。raw は UV の都度正規化、uv は UV 事前計算のみ、chain は行列共有と属性別送信。これらの結果と通常窓を混ぜない。詳細窓の matrix は Envelope 位置、envNormal は法線、submitUV は UV を含む送信。分離窓の submitUV と rigidSend は分離済みの送信。reflection. が反射、n. が 1 フレーム当たりのカウンター。
+- verify は全属性送信、attributes は独自 Consumer 用に各属性を渡す経路を検証する。いずれも元の逐次変形との属性照合、Phase 2 の BufferBuilder と現在の BufferBuilder のバイト比較を含む。実機の互換試験は上記 Rack 試験と同じ Embeddium、下記の姿勢試験用 MOD を使用する。
+- 基準画像と属性を record で `build/citizen-render-reference.properties` に記録してから compare を実行する。既存の参照が必要な場合は記録前に別名で保存する。各回の `build/citizen-lod-images/comparison.csv` や QA の抜粋は `build/performance/phase3/qa/` に別名で置くと ZIP に同梱される。
+- `--archive` は 3 方式の基本 144 窓の成立を確認し、全窓と中央値の CSV、各追加 batch の CSV、ZIP を `docs-private/ai-context/performance/v0.2.0/` に出力する。追加 batch は保存済みのものを指定する。上の vert1 は別日程の比較データで、基本窓と集計を分けている。
+
+```powershell
+.\gradlew.bat runGaugeTestClient -PjeiEnabled=false -PgaugeRenderClient=true -Pbench_flex=vertex_before -PgaugeRenderReference=record --offline
+.\gradlew.bat runGaugeTestClient -PjeiEnabled=false -PgaugeRenderClient=true -Pbench_flex=vertex_verify -PgaugeRenderReference=compare --offline
+.\gradlew.bat runGaugeTestClient -PjeiEnabled=false -PgaugeRenderClient=true -Pbench_flex=vertex_lod --offline
+.\gradlew.bat runGaugeTestClient -PjeiEnabled=false -PgaugeRenderClient=true -Pbench_flex=vertex_verify -PgaugePoseMods=all --offline
+```
+
+## v0.2.0 Citizen の材質・装備比較
+
+基準は `docs-private/ai-context/performance/v0.2.0/vert2.zip`。以下の `mat2` は実績の識別子。再測定は新しい共通の接頭辞を使い、Embeddium 版には `emb` を付ける。同名で実行すると既存の正常な窓を再利用する。各組は別 JVM、偶数回は実行順を逆にし、3 回目は条件の前半と後半を交換する。
+
+```powershell
+python -B src/test/performance/materials.py --batch mat2 --rounds 1 --modes profile --seconds 10 --frames 110
+python -B src/test/performance/materials.py --batch mat2emb --rounds 1 --modes profile --seconds 10 --frames 110 --embeddium
+python -B src/test/performance/materials.py --batch mat2 --modes performance --seconds 18 --frames 220
+python -B src/test/performance/materials.py --batch mat2emb --modes performance --seconds 18 --frames 220 --embeddium
+python -B src/test/performance/materials.py --batch matnext --rounds 1 --modes profile --seconds 7 --frames 65 --cases DM_32 DM_32_layer DM_128 DM_128_layer DX_128 M09 M10 W08 W08_wall W08_blank --variants next
+python -B src/test/performance/material_report.py --batch mat2 --extra matnext --archive
+.\gradlew.bat runGaugeTestClient -PjeiEnabled=false -PgaugeRenderClient=true -PgaugeRenderReference=phase3 --offline
+```
+
+- before は基準 ZIP の製品実装、after は現行版。短時間の切り分けには `--rounds 1 --modes profile --seconds 5 --frames 45 --variants before prep batch atlas after distant` を使う。prep は装備前処理、batch は連続要求省略、atlas は全距離集約、distant は現行版に遠距離立体試作を加える。next は展示物の頂点送信を追加計測する。
+- CQ0〜CQ3 は固定姿勢で LOD 指定、CA01F は自動。CROSS は距離往復、CFIT は着替え・体型・髪変更、CSTATE は行動のみ同期。W08_wall は 16 枚を遮蔽し、W08_blank は同じ壁で鏡を外す。
+- `-PgaugeRenderReference=phase3` は通常環境では ZIP 内の基準ハッシュを直接比較し、衣装ページの画素・境界とリロード時の解放も検証する。Embeddium は通常環境と描画属性のハッシュが異なるため、次の 2 起動で同環境の基準を `build/performance/phase4/qa/embeddium.properties` に保存して照合する。
+
+```powershell
+.\gradlew.bat runGaugeTestClient -PjeiEnabled=false -PgaugeRenderClient=true -PgaugeEmbeddium=true -Pbench_flex=material_before -PgaugeRenderReference=record --offline
+.\gradlew.bat runGaugeTestClient -PjeiEnabled=false -PgaugeRenderClient=true -PgaugeEmbeddium=true -PgaugeRenderReference=phase3 --offline
+```
+
+- 通常モードの公開間隔は `publicationAvg` などに記録。詳細の `-lod.csv` は view と LOD 別で時間は ms/frame、回数と転送量も主画面のフレーム数で割った値。集計と ZIP 検証に必要な試行数は通常 3 組・詳細 1 組。QA 抜粋を `build/performance/phase4/qa/` に置くと同梱される。
+
+## 鏡の完全遮蔽と再表示
+
+Phase 4 の製品ソースに今回の鏡の変更を加えた状態を使う。`base4` は変更対象の鏡の 2 ファイルを e17732421910 から取得するため、同コミットの Git 履歴が必要。`slice` は断面判定の比較用、`depth` は製品版。以前のバッチを保持し、再計測では下記の `matocnew` を未使用の英数字の接頭辞（先頭は `matoc`）に統一して変更する。末尾の emb は環境識別用。同じ引数で再実行すると JSON がある条件をスキップする。
+
+```powershell
+python -B src/test/performance/materials.py --batch matocnewprobe --rounds 1 --modes profile --seconds 5 --frames 48 --cases W08_wall W08_blank W08 W08_mix W08_door Mcover M11 MT7 MT6 M08 MVD Mtrain M10P --variants base4 slice depth
+python -B src/test/performance/materials.py --batch matocnewqa --rounds 1 --modes profile --seconds 4 --frames 35 --warmup 420 --cases Mreload --variants depth
+python -B src/test/performance/materials.py --batch matocnewdiag --rounds 1 --modes profile --seconds 9 --frames 100 --cases W08_wall W08_blank W08 W08_mix W08_slit W08_eye W08_door Mcover M11 Mglass MT7 MT6 M08 MVD Mtrain M10P DM_128_layer --variants base4 depth
+python -B src/test/performance/materials.py --batch matocnewdiagemb --rounds 1 --modes profile --seconds 9 --frames 100 --cases W08_wall W08_blank W08 W08_mix W08_slit W08_eye W08_door Mcover M11 Mglass MT7 MT6 M08 MVD Mtrain M10P --variants base4 depth --embeddium
+python -B src/test/performance/materials.py --batch matocnew2 --modes performance --seconds 15 --frames 160 --cases W08_wall W08_blank W08 W08_mix --variants base4 depth
+python -B src/test/performance/materials.py --batch matocnew2emb --modes performance --seconds 15 --frames 160 --cases W08_wall W08_blank W08 W08_mix --variants base4 depth --embeddium
+python -B src/test/performance/materials.py --batch matocnewresume --rounds 1 --modes profile --seconds 12 --frames 120 --cases W08_door MT7 Mcover M10P M11 M08 --variants depth
+python -B src/test/performance/materials.py --batch matocnewresumeemb --rounds 1 --modes profile --seconds 12 --frames 120 --cases W08_door MT7 Mcover M10P M11 M08 --variants depth --embeddium
+python -B src/test/performance/materials.py --batch matocnewvisible --rounds 1 2 --modes performance --seconds 35 --frames 480 --cases W08 --variants base4 depth
+python -B src/test/performance/materials.py --batch matocnewvisibleemb --rounds 1 2 --modes performance --seconds 35 --frames 480 --cases W08 --variants base4 depth --embeddium
+python -B src/test/performance/materials.py --batch matocnewremain --rounds 1 --modes profile --seconds 9 --frames 110 --cases C500 W08 W08_wall DM_128 DM_128_layer --variants depth
+python -B src/test/performance/occlusion_report.py --batch matocnew2 --extra matocnewprobe matocnewqa matocnewdiag matocnewdiagemb matocnewresume matocnewresumeemb matocnewvisible matocnewvisibleemb matocnewremain --archive
+```
+
+最終性能比較は matocnew2 と matocnew2emb。診断や追加計測は独立した CSV へ出す。時刻の単位は ms（checkUs は µs）、mirror.* はフレーム当たり、reveal は計測中に開いた候補数。profile では既知の可視面の誤抑制、再表示でのキャッシュ欠落、再公開の欠落を集計時に検出する。開閉の測定窓を変更する場合は最後の再公開まで含めること。配布物に計測コードを含めない。
+
+## Citizen の肌・下着・頭部の材質比較
+
+Phase 5 の `matoc2.zip`、e17732421910 の Git オブジェクトと採用版の製品ソースを使用する。参照版は `base5`、採用版は `shared`。前者は基準差分を隔離したソースへ適用する。下記の `matsupnew` を未使用の接頭辞に置き換える（先頭は `matsup`、以降は英数字とアンダースコア）。同一バッチの再開時は既存 JSON をスキップする。
+
+```powershell
+python -B src/test/performance/materials.py --batch matsupnewtry --rounds 1 --modes profile --seconds 5 --frames 55 --cases C500 Cmix W08 --variants shared base5 support
+python -B src/test/performance/materials.py --batch matsupnewcompose --rounds 1 --modes profile --seconds 5 --frames 55 --cases C500 Cmix W08 --variants composite
+python -B src/test/performance/materials.py --batch matsupnewqa --rounds 1 --modes profile --seconds 8 --frames 140 --cases Cmany CFIT CROSS Mcart Mside Mbusy --variants shared
+python -B src/test/performance/materials.py --batch matsupnewcheckemb --rounds 1 --modes profile --seconds 5 --frames 65 --cases C500 Cmix W08 Cmany CFIT CROSS --variants shared --embeddium
+python -B src/test/performance/materials.py --batch matsupnewlong --rounds 1 --modes profile --seconds 9 --frames 180 --cases Mlong --variants shared
+python -B src/test/performance/materials.py --batch matsupnewhold --rounds 1 --modes profile --seconds 15 --frames 300 --cases Mhold --variants shared
+python -B src/test/performance/materials.py --batch matsupnewship --rounds 1 --modes profile --seconds 9 --frames 180 --cases Mship --variants shared
+python -B src/test/performance/materials.py --batch matsupnewview --rounds 1 --modes performance --seconds 3 --frames 40 --cases CQ0 CQ1 CQ2 CQ3 --variants base5 shared
+python -B src/test/performance/materials.py --batch matsupnewviewemb --rounds 1 --modes performance --seconds 3 --frames 40 --cases CQ0 CQ1 CQ2 CQ3 --variants base5 shared --embeddium
+python -B src/test/performance/materials.py --batch matsupnewdiag --rounds 1 --modes profile --seconds 8 --frames 100 --cases C100 C500 CA03 Cmix CG06 W06 W08 W08_wall DM_128_layer DM_128 --variants base5 shared
+python -B src/test/performance/materials.py --batch matsupnewdiagemb --rounds 1 --modes profile --seconds 8 --frames 100 --cases C100 C500 CA03 Cmix CG06 W06 W08 W08_wall DM_128_layer DM_128 --variants base5 shared --embeddium
+python -B src/test/performance/materials.py --batch matsupnew2 --modes performance --seconds 15 --frames 180 --cases C100 C500 CA03 Cmix CG06 W06 W08 W08_wall --variants base5 shared
+python -B src/test/performance/materials.py --batch matsupnew2emb --modes performance --seconds 15 --frames 180 --cases C100 C500 CA03 Cmix CG06 W06 W08 W08_wall --variants base5 shared --embeddium
+python -B src/test/performance/support_report.py --prefix matsupnew --archive
+```
+
+- 標準と Embeddium の性能比較だけを行う場合は末尾の2本と集計を使い、集計の `--archive` を外す。出力先は `build/performance/phase6`。永続化には全比較が必要。LOD 別 CSV の部位はバッチを最後に要求した箇所への帰属。ページの Draw は部位別 Draw に含まれる。
+- Cmany は計測開始時に衣装・共通ページをクリアする。詳細 JSON の pages 配列は順に頭部の登録数、転送済み総数、待機件数、頭部ヒット、ミス、前回転送枚数、前回転送バイト。Mlong と Mhold は各120、60 FPS 上限で接合面を確認する。Mship は単独実行し、ForgeGradle キャッシュにある VS2 2.4.11、Kotlin for Forge 4.11.0 のマッピング済み JAR を専用 runtime にのみ加える。
+- 描画回帰は `-PgaugeRenderReference=phase3` を両環境で実行する。固定視点画像は次の例を使う。Embeddium の場合はバッチ名末尾に emb を付ける。
+
+```powershell
+java '-Dtrials=1' '-Dbefore=base5' '-Dafter=shared' src/test/performance/RackPixels.java matsupnewview performance-720-200-3-40 CQ0 CQ1 CQ2 CQ3
+```
+
+## Mannequin の材質と局所形状の比較
+
+`src/test/performance/materials.py` で専用 World を生成する。基準の `base6` は `docs-private/ai-context/performance/v0.2.0/matsup2.zip` と HEAD e17732421910 の Git オブジェクトが必要。対象は `manfinal`。配布物のビルドと別に実行する。既存結果の保護のため、再計測では新しい英数字の接頭辞を使う。同じ接頭辞なら完了窓を再利用する。
+
+```powershell
+$prefix = "matdmNext"
+$cases = "DM_32 DM_128 DM_32_layer DM_128_layer DM_32_pose_layer DM_128_pose_layer W06 W08".Split(" ")
+$checks = "DM_1_near_layer DM_1_near_slim_layer DM_1_mirror_layer DM_1_moving_layer DM_128_cold_layer DM_128_cold_pressure_layer".Split(" ")
+$script = "src/test/performance/materials.py"
+foreach ($suffix in "", "emb") {
+    $flags = @()
+    if ($suffix) { $flags += "--embeddium" }
+    python -B $script --batch "${prefix}qa$suffix" --modes profile --rounds 1 --seconds 3 --frames 60 --warmup 460 --variants manfinal --cases DM_1_change_test @flags
+    python -B $script --batch "${prefix}diag$suffix" --modes profile --rounds 1 --seconds 6 --frames 80 --variants base6 manfinal --cases @cases @checks @flags
+    python -B $script --batch "${prefix}split$suffix" --modes profile --rounds 1 --seconds 5 --frames 60 --variants manparts --cases DM_128_layer DM_128_pose_layer @flags
+    python -B $script --batch "${prefix}send$suffix" --modes profile --rounds 1 --seconds 5 --frames 60 --variants mansend --cases DM_128_layer DM_128_pose_layer DM_1_ride_layer @flags
+    python -B $script --batch "${prefix}2$suffix" --modes performance --seconds 15 --frames 180 --variants base6 manfinal --cases @cases @flags
+    java '-Dtrials=3' '-Dbefore=base6' '-Dafter=manfinal' src/test/performance/RackPixels.java "${prefix}2$suffix" performance-720-200-15-180 @($cases[0..5])
+    java '-Dtrials=1' '-Dbefore=base6' '-Dafter=manfinal' src/test/performance/RackPixels.java "${prefix}diag$suffix" profile-720-200-6-80 @($checks[0..2])
+}
+python -B src/test/performance/mannequin_report.py --prefix $prefix
+```
+
+独立 JVM の反復は performance。profile では `stand` が主画面、`reflectedStand` が反射側。RenderType の要求、バッチ確定、GL 呼び出しは入れ子を含む。共通ページの Draw と頂点は確定前の最後の要求元に帰属する。混在施設の部位固有の頂点数には使わない。split / send は作業配列を使う分解測定。change は姿勢復帰、回転と打撃、レジ、衣替え、再読込、チャンク復帰。moving は Create の可動鏡、ride は座席上の実体の移動を検証。cold は計測開始時に材質と完成形状を解放し、pressure は 16 色 × 8 姿勢で上限を越える。
+
+保存時は `build/performance/phase7/qa` に対象の回帰結果を置き、未使用の接頭辞で集計に `--archive` を付ける。比較表の改善率は同じ試行番号の比率の中央値。生 JSON と PNG は `build/performance/phase0` の各 batch、集計は `build/performance/phase7`。既存の matdm2 は [報告書](../../docs-private/ai-context/v0.2.0-performance-phase7-mannequin.md) 参照。
+
+## v0.2.0 の最終性能比較
+
+製品基準は [Phase 7](../../docs-private/ai-context/v0.2.0-performance-phase7-mannequin.md)。通常比較は `initial` が Git オブジェクト e177324219103154f7f12d740e19361d05d16d57 の製品 Java、`final` が作業ツリー。検証用ソースは `build/performance/original` と `build/performance/harness` に分離し、World の配置・計測設定を揃える。ForgeGradle の依存キャッシュと、Emb 側は既存の gauge 用 Embeddium が必要。実行中は他の Gradle や負荷の高いアプリを並行実行しない。
+
+```powershell
+$prefix = 'matnearNext'
+$bench = 'src/test/performance/materials.py'
+foreach ($suffix in '', 'emb') {
+    $flags = @()
+    if ($suffix) { $flags += '--embeddium' }
+    python -B $bench --batch "${prefix}try$suffix" --rounds 1 --modes profile performance --seconds 6 --frames 80 --cases CQ0layer CQ0mix CQ0 W06 W08 --variants base7 identical @flags
+    python -B $bench --batch "${prefix}view$suffix" --rounds 1 --modes profile --seconds 4 --frames 60 --warmup 410 --cases CQ0layerFixed CQ0mixFixed CA03 CFIT CROSS MVD Mreload --variants base7 identical @flags
+    java '-Dtrials=1' '-Dbefore=base7' '-Dafter=identical' src/test/performance/RackPixels.java "${prefix}view$suffix" profile-720-410-4-60 CQ0layerFixed CQ0mixFixed
+    python -B $bench --batch "${prefix}2$suffix" --modes performance --seconds 15 --frames 180 --cases A C100 C500 CQ0 CA03 CG06 DM_128_layer DR_128 DX_128 W06 W08 W08_wall --variants initial final @flags
+    python -B $bench --batch "${prefix}soak$suffix" --rounds 1 --modes performance --seconds 1800 --frames 1000 --cases W08 --variants final @flags
+}
+python -B src/test/performance/release_report.py --prefix $prefix
+```
+
+`base7` は計測開始時点の現行製品、`identical` は同じ製品の LOD0 テスト用比較。固定画像の判定には Fixed のみを用いる。view は同フレームの照明別比較・境界 UV も検査する。通常結果は 3 組の独立 JVM。soak は 30 秒ごとにヒープ・利用可能 VRAM・キャッシュ件数を記録する。試験を再開する場合だけ同じ接頭辞を使用する。保存には `build/performance/phase8/qa` に今回の試験記録を用意し、集計に `--archive` を追加する。結果は [最終報告](../../docs-private/ai-context/v0.2.0-performance-final.md) 参照。
+
+`.\src\test\run-multiplayer.ps1 -Offline` は専用サーバーで Client A が Mannequin の長袖を通常→腕まくり→通常に変更する。Client B では同じ ItemStack、装備とスタイルの同期、遠方の局所形状使用、256×320 画像の変化と完全復帰を確認する。出力は RunId 内の B-sleeves-41～43.png。初回・再起動の両方で A、B、server の合格印を確認する。
+
+写真の生成・提出・無効化・解放は `.\gradlew.bat runFashionTestClient -PtracePhotoLifetime=true --offline` の PHOTO_CREATED、PHOTO_SUBMIT、PHOTO_INVALIDATE、PHOTO_RELEASE で追跡する。ログの数値は getFrameTimeNs の値であり、フレーム番号ではない。通常の Fashion Client でも PhotoLifetimeChecks が再読込、32枚到達、接続識別子と資源世代の変化を検査する。予約したテクスチャが endBatch まで同じ GL ID で有効で、次フレームに登録解除されることを確認する。PHOTO_LIFETIME_OK と FASHION_CLIENT_QA_SUCCESS の両方を確認し、advertising_photo の読込失敗がないことを確認する。トレース実行中に別の Gradle ビルドを開始するとクラス出力が切り替わるため、終了後に通常の build を実行する。
+
+## Forge 0.1.1 から 0.2.0 へのセーブ移行
+
+[公開版](https://github.com/ruhuna95/createapparel/releases/tag/mc1.20.1-0.1.1) の `createapparel-1.20.1-forge-0.1.1.jar` を build/libs に置く。引数は Forge 47.4.10 のセットアップ済み専用テストサーバー。既存の libraries、eula.txt と Create 6.0.8-289 slim の依存一式を使用する。
+
+```powershell
+.\gradlew.bat build releaseMixinTestJar --offline
+python -B src/test/release/release_migration.py run/commerce/migration-1798048687/legacy
+```
+
+公開版の SHA-256 を照合し、run/commerce/release-<時刻> に localhost 専用の環境を作る。旧版で新規作成し正常保存した world のコピーだけを更新する。旧レジの設置ブロックと在庫内アイテムの消失、他の在庫・着衣・展示の保持を確認する。旧在庫の未設置ラックとマネキンを Stock Ticker に登録し、移行した市民による注文・支払い・受取・着替えの後、同じ更新済みセーブを2回再起動する。legacy、upgrade、restart1、restart2 の各ログで MIGRATION_OK と保存完了、スクリプト末尾で RELEASE_MIGRATION_OK を確認する。
+
 ## 配布JARのMixin検証
 
 通常の`build`は`verifyProductionMixins`で、再難読化後のJARに含まれる5設定、共通refmapとSRGデータ、生成された全Shadowマッピングの適用を検査する。`@Shadow`はrefmapだけでは変換されないため、Annotation Processorの`outTsrgFile`を`reobfJar.extraMappings`へ渡す必要がある。
