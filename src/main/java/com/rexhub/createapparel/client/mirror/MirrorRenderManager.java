@@ -36,6 +36,7 @@ public final class MirrorRenderManager {
     private static final long MAX_BATCH_PIXELS = 8L * 1024 * 1024;
     private final MirrorFramebufferPool pool = new MirrorFramebufferPool();
     private final Map<MirrorBlockEntity, LocalCache> localCache = new WeakHashMap<>();
+    private final MirrorOcclusion occlusion = new MirrorOcclusion();
     private final RenderView mainView = new RenderView(0);
     private RenderView activeView = mainView;
     private final Set<RenderTarget> activeTargets = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -94,6 +95,8 @@ public final class MirrorRenderManager {
         private long estimatedCostNanos = 1_000_000;
         private long seen;
         private boolean ready;
+        private final MirrorOcclusion.Samples samples = new MirrorOcclusion.Samples();
+        private boolean suspended;
         private ReflectionCache(@Nullable RenderTarget target, int depth) {
             this.target = target;
             children = new RenderView(depth);
@@ -220,7 +223,8 @@ public final class MirrorRenderManager {
         var topology = new HashSet<MirrorSurfaceClusters.Entry>();
         activeView.submissions.values().forEach(submission -> topology.add(submission.entry));
         boolean merge = ModConfigs.CLIENT.mergeCoplanarMirrors.get();
-        if (!activeView.previousTopology.equals(topology) || activeView.previousMerge != merge) {
+        boolean changed = !activeView.previousTopology.equals(topology) || activeView.previousMerge != merge;
+        if (changed) {
             activeView.clusters = MirrorSurfaceClusters.build(List.copyOf(topology), merge);
             activeView.previousTopology = Set.copyOf(topology);
             activeView.previousMerge = merge;
@@ -229,6 +233,14 @@ public final class MirrorRenderManager {
         var frustum = new Frustum(view.last().pose(), projection);
         frustum.prepare(activeView.mainEye.x, activeView.mainEye.y, activeView.mainEye.z);
         var candidates = candidates(frustum, projection, view.last().pose());
+        List<Candidate> suspended = List.of();
+        if (activeView == mainView && !candidates.isEmpty()) {
+            var window = Minecraft.getInstance().getWindow();
+            if (occlusion.begin(frame, mainView.mainEye, view.last().pose(), projection, MirrorClientEvents.chunks(),
+                    changed, window.getWidth(), window.getHeight())) {
+                suspended = suspendHiddenGroups(candidates);
+            }
+        }
         var focused = focusedCandidate(candidates);
         long now = System.nanoTime();
         var oldestBackground = candidates.stream().filter(candidate -> candidate != focused)
@@ -297,6 +309,7 @@ public final class MirrorRenderManager {
                 return false;
             }
         }
+        if (!suspended.isEmpty()) candidates.addAll(suspended);
         try { draw(candidates, view); }
         catch (RuntimeException exception) {
             if (activeView.depth > 0) throw exception;
@@ -311,6 +324,32 @@ public final class MirrorRenderManager {
             return true;
         });
         return complete;
+    }
+
+    private List<Candidate> suspendHiddenGroups(List<Candidate> candidates) {
+        var level = Minecraft.getInstance().level;
+        if (level == null) return List.of();
+        Set<Candidate> hidden = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (var candidate : candidates) {
+            var cache = mainView.textures.get(candidate.key);
+            if (cache == null || !cache.ready || candidate.moving || candidate.uncovered) continue;
+            var key = candidate.key.iterator().next();
+            if (mainView.submissions.get(key).entry.owner() != level) continue;
+            if (occlusion.covered(level, candidate.bounds) && cache.samples.check(frame)) hidden.add(candidate);
+        }
+        if (hidden.isEmpty()) return List.of();
+        var suspended = new ArrayList<Candidate>();
+        for (var group : updateGroups(candidates)) {
+            if (!hidden.containsAll(group)) continue;
+            for (var candidate : group) {
+                var cache = mainView.textures.get(candidate.key);
+                cache.seen = frame;
+                cache.suspended = true;
+                suspended.add(candidate);
+            }
+        }
+        if (!suspended.isEmpty()) candidates.removeIf(suspended::contains);
+        return suspended;
     }
 
     @Nullable private static Candidate focusedCandidate(List<Candidate> candidates) {
@@ -406,6 +445,7 @@ public final class MirrorRenderManager {
             var old = cache.target;
             entry.getValue().restore(cache);
             cache.updated = frame;
+            cache.suspended = false;
             retainedTargets.remove(cache.target);
             if (old != null) pool.release(old);
         }
@@ -603,7 +643,7 @@ public final class MirrorRenderManager {
     }
 
     private boolean due(Candidate candidate, @Nullable ReflectionCache cache, boolean focused) {
-        if (cache == null || !cache.ready || candidate.uncovered) return true;
+        if (cache == null || !cache.ready || cache.suspended || candidate.uncovered) return true;
         long interval = updateInterval(candidate, focused);
         long deadline = cache.updateIntervalNanos == interval ? cache.updateDeadlineNanos : cache.updateStartedNanos + interval;
         return MirrorRenderPolicy.updateDue(System.nanoTime(), deadline, interval, frameIntervalNanos);
@@ -690,7 +730,7 @@ public final class MirrorRenderManager {
             cache.normal = geometry.normal();
             cache.updated = frame;
             cache.updatedNanos = System.nanoTime();
-            long deadline = cache.updateIntervalNanos == intervalNanos ? cache.updateDeadlineNanos : 0;
+            long deadline = !cache.suspended && cache.updateIntervalNanos == intervalNanos ? cache.updateDeadlineNanos : 0;
             cache.updateDeadlineNanos = MirrorRenderPolicy.nextUpdate(startedNanos, deadline, intervalNanos);
             cache.updateIntervalNanos = intervalNanos;
             cache.updateStartedNanos = startedNanos;
@@ -766,8 +806,13 @@ public final class MirrorRenderManager {
                 modelView.pushPose();
                 modelView.mulPoseMatrix(view.last().pose());
                 RenderSystem.applyModelViewMatrix();
+                boolean sampling = activeView == mainView && cache.samples.begin(frame);
                 try { BufferUploader.drawWithShader(buffer.end()); }
-                finally { modelView.popPose(); RenderSystem.applyModelViewMatrix(); }
+                finally {
+                    if (sampling) cache.samples.end();
+                    modelView.popPose();
+                    RenderSystem.applyModelViewMatrix();
+                }
             }
         } finally {
             RenderSystem.polygonOffset(offsetFactor, offsetUnits);
@@ -847,6 +892,7 @@ public final class MirrorRenderManager {
         return pixels;
     }
     private void release(ReflectionCache cache) {
+        cache.samples.close();
         cache.children.textures.values().forEach(this::release);
         cache.children.textures.clear();
         if (cache.target != null) pool.release(cache.target);
