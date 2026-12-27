@@ -22,6 +22,11 @@ public final class ReleaseMixinTestMod {
     private int elapsedTicks;
 
     public ReleaseMixinTestMod() {
+        var migration = System.getProperty("apparel.releaseMigration");
+        if (migration != null) {
+            MinecraftForge.EVENT_BUS.addListener(new ReleaseMigration(migration)::tick);
+            return;
+        }
         MinecraftForge.EVENT_BUS.addListener(this::started);
         MinecraftForge.EVENT_BUS.addListener(this::tick);
     }
