@@ -97,6 +97,20 @@ public final class FashionClientChecks {
                 return;
             }
             if (mc.player == null || mc.level == null || mc.getSingleplayerServer() == null) return;
+            if (Boolean.getBoolean("apparel.chunkChecks")) {
+                if (stage == 1) {
+                    mc.setScreen(null);
+                    ChunkWorldChecks.prepare(mc);
+                    stage = 130;
+                } else if (stage == 130 && ChunkWorldChecks.ready(mc)) {
+                    stage = 122;
+                } else if (stage == 124 && ChunkWorldChecks.afterReconnect(mc)) {
+                    LogUtils.getLogger().info("FASHION_CLIENT_QA_SUCCESS chunks");
+                    stage = 99;
+                    mc.stop();
+                }
+                return;
+            }
             if (stage == 124 && ++ticks >= 20) stage = 125;
             if (stage >= 121) return;
             if (stage == 1) {

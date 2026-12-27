@@ -87,6 +87,7 @@ public final class MultiplayerClientChecks {
             }
             try {
                 verify(mc, plan);
+                if (stage == 10 || stage == 20) com.rexhub.createapparel.client.mirror.ChunkViewChecks.verify(mc);
             } catch (AssertionError pending) {
                 waiting = "stage=" + stage + " " + pending.getMessage();
                 if (ticks % 200 == 0) LogUtils.getLogger().info("MULTIPLAYER_CLIENT_WAIT role={} {}", role, waiting);

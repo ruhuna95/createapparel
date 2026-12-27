@@ -215,6 +215,12 @@ python -B src/test/performance/release_report.py --prefix $prefix
 
 `.\src\test\run-multiplayer.ps1 -Offline` は専用サーバーで Client A が Mannequin の長袖を通常→腕まくり→通常に変更する。Client B では同じ ItemStack、装備とスタイルの同期、遠方の局所形状使用、256×320 画像の変化と完全復帰を確認する。出力は RunId 内の B-sleeves-41～43.png。初回・再起動の両方で A、B、server の合格印を確認する。
 
+### チャンクの保存復帰とクライアント描画
+
+- `.\gradlew.bat runFashionTestClient -PchunkChecks=true --offline` は統合サーバーの検証用セーブを新規作成し、タイトルへ戻って同じセーブを開く。ダイヤモンドブロック、樽のエメラルド17個、Citizen の UUID と長袖を照合する。隣のチャンクに移動して Unload 通知を確認し、開始地点から384ブロック先で元のチャンクがクライアントから外れたことを確認してから戻り、再検査する。
+- `.\src\test\run-multiplayer.ps1 -Offline` は専用サーバーと2クライアントで移動・再読込後と別 JVM 再起動後を確認する。専用サーバーの初回と再起動には同じ検証セーブを使う。
+- `CHUNK_RESTORE` は検証用 NBT に保存した座標と生成段階を照合した読込イベント数。protoNullLevel と full の両方が正で invalid が0であること。`CHUNK_VIEW_OK` は ClientLevel の Load/Unload の合計と鏡の遮蔽判定の世代が一致し、反射画像と District の境界頂点があることを示す。ログでチャンク読込例外がないことも確認する。生成する検証データはテスト用ワールドに限定する。
+
 ### 広告写真の寿命と同時表示
 
 写真の生成・提出・無効化・解放は `.\gradlew.bat runFashionTestClient -PtracePhotoLifetime=true --offline` の PHOTO_CREATED、PHOTO_SUBMIT、PHOTO_INVALIDATE、PHOTO_RELEASE で追跡する。ログの数値は getFrameTimeNs の値であり、フレーム番号ではない。通常の Fashion Client でも PhotoLifetimeChecks が再読込、96 MiB 到達、接続識別子と資源世代の変化を検査する。予約したテクスチャが endBatch まで同じ GL ID で有効で、次フレームに登録解除されることを確認する。PHOTO_LIFETIME_OK と FASHION_CLIENT_QA_SUCCESS の両方を確認し、advertising_photo の読込失敗がないことを確認する。トレース実行中に別の Gradle ビルドを開始するとクラス出力が切り替わるため、終了後に通常の build を実行する。

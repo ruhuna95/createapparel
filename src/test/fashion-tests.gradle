@@ -9,7 +9,7 @@ if (providers.gradleProperty('numismaticsEnabled').getOrElse('false').toBoolean(
 
 sourceSets {
     fashionTest {
-        java.setSrcDirs(['src/test/fashion/java'])
+        java.setSrcDirs(['src/test/fashion/java', 'src/test/chunks/java'])
         resources.setSrcDirs(['src/test/fashion/resources'])
         compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
         runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
@@ -27,6 +27,7 @@ minecraft.runs {
         property 'forge.logging.console.level', 'info'
         property 'apparel.fashionTest.client', 'true'
         property 'apparel.photoBatch', providers.gradleProperty('photoBatch').getOrElse('')
+        property 'apparel.chunkChecks', providers.gradleProperty('chunkChecks').getOrElse('false')
         property 'apparel.fashionTest.projectDir', projectDir.absolutePath
         property 'apparel.generateAdvertisementIcons', providers.gradleProperty('generateAdvertisementIcons').getOrElse('false')
         mods { "${mod_id}" { source sourceSets.fashionTest } }

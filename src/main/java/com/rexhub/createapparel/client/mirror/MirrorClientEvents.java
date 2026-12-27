@@ -1,6 +1,7 @@
 package com.rexhub.createapparel.client.mirror;
 
 import com.rexhub.createapparel.CreateApparel;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
 import net.minecraftforge.event.level.ChunkEvent;
@@ -16,9 +17,13 @@ public final class MirrorClientEvents {
     static long chunks() { return CHUNKS.get(); }
 
     @SubscribeEvent
-    public static void chunkChanged(ChunkEvent event) {
-        if (event.getLevel().isClientSide() && (event instanceof ChunkEvent.Load || event instanceof ChunkEvent.Unload))
-            CHUNKS.incrementAndGet();
+    public static void loadChunk(ChunkEvent.Load event) {
+        if (event.getLevel() instanceof ClientLevel) CHUNKS.incrementAndGet();
+    }
+
+    @SubscribeEvent
+    public static void unloadChunk(ChunkEvent.Unload event) {
+        if (event.getLevel() instanceof ClientLevel) CHUNKS.incrementAndGet();
     }
 
     @SubscribeEvent public static void logout(ClientPlayerNetworkEvent.LoggingOut event) { MirrorRenderManager.INSTANCE.reset(); }

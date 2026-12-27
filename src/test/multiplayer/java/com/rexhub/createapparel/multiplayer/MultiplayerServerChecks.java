@@ -2,6 +2,7 @@ package com.rexhub.createapparel.multiplayer;
 
 import com.mojang.logging.LogUtils;
 import com.rexhub.createapparel.CreateApparel;
+import com.rexhub.createapparel.chunks.ChunkPersistenceChecks;
 import com.rexhub.createapparel.apparel.ApparelCapabilities;
 import com.rexhub.createapparel.block.ClothingRackBlock;
 import com.rexhub.createapparel.block.LoomBlock;
@@ -231,6 +232,7 @@ public final class MultiplayerServerChecks {
                 }
                 case 9 -> {
                     if (level.getEntity(CITIZEN) == null || level.getEntity(MANNEQUIN) == null) return;
+                    ChunkPersistenceChecks.place(level, BASE);
                     publish(server, 10, "chunk-reload", true);
                 }
                 case 10 -> {
@@ -241,7 +243,11 @@ public final class MultiplayerServerChecks {
                     server.saveEverything(false, true, true);
                     publish(server, 30, "finish", true);
                 }
-                case 20 -> { if (acknowledged()) publish(server, 30, "finish", true); }
+                case 20 -> {
+                    if (!acknowledged()) return;
+                    ChunkPersistenceChecks.verify();
+                    publish(server, 30, "finish", true);
+                }
                 default -> throw new AssertionError("Unknown stage " + stage);
             }
         } catch (Throwable failure) {
