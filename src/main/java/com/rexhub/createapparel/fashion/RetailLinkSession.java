@@ -18,10 +18,7 @@ public final class RetailLinkSession {
     public static void start(Player player, InteractionHand hand, PurchasedRegisterRef register) {
         if (player.level().isClientSide) return;
         SESSIONS.put(player, new Session(register, hand, player.getInventory().selected, player.getItemInHand(hand)));
-        player.getPersistentData().put("ApparelRegisterLink", register.save());
-        if (player instanceof net.minecraft.server.level.ServerPlayer server)
-            com.rexhub.createapparel.network.ModNetwork.sendRetailLinkSession(server,
-                    new com.rexhub.createapparel.network.RetailLinkSessionPacket(register, hand, player.getInventory().selected));
+        player.getPersistentData().put("ApparelShopLink", register.save());
     }
 
     @Nullable public static PurchasedRegisterRef selected(Player player) {
@@ -42,10 +39,7 @@ public final class RetailLinkSession {
 
     public static void clear(Player player) {
         if (player.level().isClientSide) return;
-        var previous = SESSIONS.remove(player);
-        player.getPersistentData().remove("ApparelRegisterLink");
-        if (previous != null && player instanceof net.minecraft.server.level.ServerPlayer server)
-            com.rexhub.createapparel.network.ModNetwork.sendRetailLinkSession(server,
-                    new com.rexhub.createapparel.network.RetailLinkSessionPacket(null, InteractionHand.MAIN_HAND, 0));
+        SESSIONS.remove(player);
+        player.getPersistentData().remove("ApparelShopLink");
     }
 }

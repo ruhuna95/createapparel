@@ -327,7 +327,9 @@ public final class ClientGarmentAssets implements ResourceManagerReloadListener 
         generation++;
         bodyCache.clear();
         underwearCache.clear();
+        FlexibleGeometryCache.clear();
         FlatGarmentGeometry.clearCache();
+        HangerGarment.clear();
         HudArmGeometry.clearCache();
     }
 

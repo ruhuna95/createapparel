@@ -62,7 +62,7 @@ public final class OptionalIntegrationRecipes implements DataProvider {
         recipe.add("ingredients", ingredients);
         var result = new JsonObject();
         result.addProperty("id", ModItems.SYNTHETIC_FIBER.getId().toString());
-        result.addProperty("count", 2);
+        result.addProperty("count", 8);
         recipe.add("result", result);
         condition(recipe, OptionalRecipeCondition.SYNTHETIC_DESTROY);
         return recipe;

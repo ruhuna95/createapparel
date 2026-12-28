@@ -12,7 +12,7 @@ public final class ClientAdvertisementChannels {
     private static long nextRequest;
     private static Object connection;
     private ClientAdvertisementChannels() { }
-    private static void checkConnection() {
+    static void checkConnection() {
         if (connection != Minecraft.getInstance().getConnection()) {
             connection = Minecraft.getInstance().getConnection(); CHANNELS.clear(); REQUESTS.clear(); PENDING.clear(); nextRequest = 0; PhotoRenderCache.clear();
         }

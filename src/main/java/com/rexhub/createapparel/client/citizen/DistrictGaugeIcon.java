@@ -42,15 +42,20 @@ public final class DistrictGaugeIcon {
         render(pose, buffers, TEXTURE, color, light, overlay);
     }
     public static void render(PoseStack pose, MultiBufferSource buffers, ResourceLocation texture, int color, int light, int overlay) {
+        render(pose, buffers, texture, color, light, overlay, 0, 0, 1, 1);
+    }
+
+    static void render(PoseStack pose, MultiBufferSource buffers, ResourceLocation texture, int color, int light, int overlay,
+                       float u0, float v0, float u1, float v1) {
         var vertices = buffers.getBuffer(RenderType.entityCutoutNoCull(texture));
         var transform = pose.last();
         vertices.addVertex(transform.pose(), -.5F, -.5F, 0).setColor(color >>> 16 & 255, color >>> 8 & 255, color & 255, 255)
-                .setUv(0, 1).setOverlay(overlay).setLight(light).setNormal(transform, 0, 0, 1);
+                .setUv(u0, v1).setOverlay(overlay).setLight(light).setNormal(transform, 0, 0, 1);
         vertices.addVertex(transform.pose(), .5F, -.5F, 0).setColor(color >>> 16 & 255, color >>> 8 & 255, color & 255, 255)
-                .setUv(1, 1).setOverlay(overlay).setLight(light).setNormal(transform, 0, 0, 1);
+                .setUv(u1, v1).setOverlay(overlay).setLight(light).setNormal(transform, 0, 0, 1);
         vertices.addVertex(transform.pose(), .5F, .5F, 0).setColor(color >>> 16 & 255, color >>> 8 & 255, color & 255, 255)
-                .setUv(1, 0).setOverlay(overlay).setLight(light).setNormal(transform, 0, 0, 1);
+                .setUv(u1, v0).setOverlay(overlay).setLight(light).setNormal(transform, 0, 0, 1);
         vertices.addVertex(transform.pose(), -.5F, .5F, 0).setColor(color >>> 16 & 255, color >>> 8 & 255, color & 255, 255)
-                .setUv(0, 0).setOverlay(overlay).setLight(light).setNormal(transform, 0, 0, 1);
+                .setUv(u0, v0).setOverlay(overlay).setLight(light).setNormal(transform, 0, 0, 1);
     }
 }

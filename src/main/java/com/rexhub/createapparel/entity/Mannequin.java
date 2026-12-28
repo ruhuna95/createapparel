@@ -56,15 +56,10 @@ public final class Mannequin extends LivingEntity {
 
     public MannequinVariant variant() { return variant; }
     public MannequinState mannequinState() { return mannequinState; }
-    @Override public void onAddedToLevel() {
-        super.onAddedToLevel();
-        com.rexhub.createapparel.fashion.RetailDisplayIndex.update(this);
-    }
     public long lastHitTime() { return lastHit; }
 
     public void syncState() {
         if (!level().isClientSide) entityData.set(DATA_STATE, mannequinState.serializeNBT(registryAccess()), true);
-        com.rexhub.createapparel.fashion.RetailDisplayIndex.update(this);
     }
 
     @Override
@@ -78,7 +73,6 @@ public final class Mannequin extends LivingEntity {
         super.onSyncedDataUpdated(key);
         if (DATA_STATE.equals(key) && level().isClientSide && mannequinState != null) {
             mannequinState.deserializeNBT(registryAccess(), entityData.get(DATA_STATE), variant.form());
-            com.rexhub.createapparel.fashion.RetailDisplayIndex.update(this);
         }
     }
 
@@ -101,6 +95,11 @@ public final class Mannequin extends LivingEntity {
 
     @Override
     public InteractionResult interactAt(Player player, Vec3 hit, InteractionHand hand) {
+        if (mannequinState.display().active()) {
+            if (hand == InteractionHand.MAIN_HAND && player instanceof ServerPlayer server)
+                com.rexhub.createapparel.commerce.ShopInteraction.use(server, com.rexhub.createapparel.commerce.Offer.from(this), false);
+            return InteractionResult.sidedSuccess(level().isClientSide);
+        }
         if (player.isSpectator() || !player.getAbilities().mayBuild || !level().mayInteract(player, blockPosition())) {
             return InteractionResult.PASS;
         }
@@ -206,10 +205,11 @@ public final class Mannequin extends LivingEntity {
             dropped = true;
             if (dropBody) {
                 ItemStack body = getPickResult();
+        mannequinState.display().drop(body);
                 if (hasCustomName()) body.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME, getCustomName());
                 spawnAtLocation(body);
             }
-            mannequinState.loadout().removeAll().forEach(this::spawnAtLocation);
+            if (!mannequinState.display().active()) mannequinState.loadout().removeAll().forEach(this::spawnAtLocation);
             playSound(SoundEvents.ARMOR_STAND_BREAK, 1, 1);
         }
         super.remove(reason);

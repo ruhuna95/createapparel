@@ -408,7 +408,7 @@ public final class SewingPatternScreen extends Screen {
                 0xFFFFFF
         );
         renderPreview(graphics);
-        super.render(graphics, mouseX, mouseY, partialTick);
+        for (var widget : renderables) widget.render(graphics, mouseX, mouseY, partialTick);
         selectionMenu.render(graphics, mouseX, mouseY);
     }
 

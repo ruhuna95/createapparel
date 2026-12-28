@@ -1,6 +1,6 @@
 package com.rexhub.createapparel.fashion.mixin;
 
-import com.rexhub.createapparel.fashion.RetailInspection;
+import com.rexhub.createapparel.fashion.FashionWorldIndex;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -12,6 +12,7 @@ public abstract class RetailBlockEntityMixin {
     @Inject(method = {"setRemoved", "clearRemoved"}, at = @At("TAIL"))
     private void createapparel$lifecycleChanged(CallbackInfo callback) {
         var entity = (BlockEntity) (Object) this;
-        RetailInspection.blockChanged(entity.getLevel(), entity.getBlockPos());
+        if (entity.getLevel() instanceof net.minecraft.server.level.ServerLevel server)
+            FashionWorldIndex.get(server).update(entity, !entity.isRemoved());
     }
 }

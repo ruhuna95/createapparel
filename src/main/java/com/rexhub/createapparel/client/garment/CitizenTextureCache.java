@@ -20,6 +20,7 @@ public final class CitizenTextureCache {
     private static final ArrayDeque<ResourceLocation> FREE_IDS = new ArrayDeque<>();
     private static int nextId;
     private static final RenderResourceCache<Key, ResourceLocation> CACHE = new RenderResourceCache<>(256, id -> {
+        CitizenMaterials.release(id);
         Minecraft.getInstance().getTextureManager().release(id);
         FREE_IDS.addLast(id);
     });

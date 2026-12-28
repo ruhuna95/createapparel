@@ -1,6 +1,8 @@
 package com.rexhub.createapparel.network;
 
 import com.rexhub.createapparel.CreateApparel;
+import com.rexhub.createapparel.commerce.ShopInteraction;
+import com.rexhub.createapparel.commerce.BagConfiguration;
 import com.rexhub.createapparel.apparel.ApparelInventory;
 import com.rexhub.createapparel.garment.GarmentDefinition;
 import com.rexhub.createapparel.garment.PatternData;
@@ -12,7 +14,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
 import java.util.List;
 
 public final class ModNetwork {
-    private static final String PROTOCOL_VERSION = "42";
+    private static final String PROTOCOL_VERSION = "44";
 
     private static boolean registered;
 
@@ -53,12 +55,16 @@ public final class ModNetwork {
                 (packet, context) -> packet.handleClient());
         registrar.playToServer(GaugeReservationDiscardPacket.TYPE, GaugeReservationDiscardPacket.STREAM_CODEC,
                 (packet, context) -> packet.handle((ServerPlayer) context.player()));
-        registrar.playToServer(RetailInspectionRequestPacket.TYPE, RetailInspectionRequestPacket.STREAM_CODEC,
+        registrar.playToClient(ShopInteraction.Open.TYPE, ShopInteraction.Open.STREAM_CODEC,
+                (packet, context) -> com.rexhub.createapparel.client.screen.ShopScreen.open(packet));
+        registrar.playToServer(ShopInteraction.Action.TYPE, ShopInteraction.Action.STREAM_CODEC,
                 (packet, context) -> packet.handle((ServerPlayer) context.player()));
-        registrar.playToClient(RetailInspectionPacket.TYPE, RetailInspectionPacket.STREAM_CODEC,
-                (packet, context) -> packet.handleClient());
-        registrar.playToClient(RetailLinkSessionPacket.TYPE, RetailLinkSessionPacket.STREAM_CODEC,
-                (packet, context) -> packet.handleClient());
+        registrar.playToClient(BagConfiguration.Open.TYPE, BagConfiguration.Open.STREAM_CODEC,
+                (packet, context) -> com.rexhub.createapparel.client.screen.BagScreen.open(packet));
+        registrar.playToServer(BagConfiguration.Save.TYPE, BagConfiguration.Save.STREAM_CODEC,
+                (packet, context) -> packet.handle((ServerPlayer) context.player()));
+        registrar.playToServer(ArmorVisibilityPacket.TYPE, ArmorVisibilityPacket.STREAM_CODEC,
+                (packet, context) -> packet.handle((ServerPlayer) context.player()));
         registrar.playToClient(PhotographyStylesPacket.TYPE, PhotographyStylesPacket.STREAM_CODEC,
                 (packet, context) -> packet.handleClient());
         registered = true;
@@ -97,7 +103,7 @@ public final class ModNetwork {
                 inventory.copyContents(),
                 inventory.copyStyles(),
                 inventory.forceSkin(),
-                inventory.forceHideArmor(),
+                inventory.armorVisibility(),
                 inventory.armProfile(),
                 inventory.chestProfile(),
                 inventory.skinTone()
@@ -156,14 +162,19 @@ public final class ModNetwork {
     public static void sendRouteView(ServerPlayer player, RouteViewPacket packet) {
         if (registered && player.connection != null) PacketDistributor.sendToPlayer(player, packet);
     }
-    public static void requestRetailInspection(RetailInspectionRequestPacket packet) { PacketDistributor.sendToServer(packet); }
-    public static void sendRetailInspection(ServerPlayer player, RetailInspectionPacket packet) {
-        if (registered && player.connection != null) PacketDistributor.sendToPlayer(player, packet);
-    }
-    public static void sendRetailLinkSession(ServerPlayer player, RetailLinkSessionPacket packet) {
-        if (registered && player.connection != null) PacketDistributor.sendToPlayer(player, packet);
-    }
     public static void sendPhotographyStyles(ServerPlayer player, PhotographyStylesPacket packet) {
-        if (registered && player.connection != null) PacketDistributor.sendToPlayer(player, packet);
+        if (player.connection != null) PacketDistributor.sendToPlayer(player, packet);
     }
+
+    public static void openShop(ServerPlayer player, ShopInteraction.Open packet) {
+        PacketDistributor.sendToPlayer(player, packet);
+    }
+    public static void updateArmorVisibility(ArmorVisibilityPacket packet) { PacketDistributor.sendToServer(packet); }
+
+    public static void shop(ShopInteraction.Action packet) { PacketDistributor.sendToServer(packet); }
+
+    public static void openBags(ServerPlayer player, BagConfiguration.Open packet) {
+        PacketDistributor.sendToPlayer(player, packet);
+    }
+    public static void configureBags(BagConfiguration.Save packet) { PacketDistributor.sendToServer(packet); }
 }

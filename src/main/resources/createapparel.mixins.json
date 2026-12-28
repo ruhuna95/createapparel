@@ -3,13 +3,21 @@
   "minVersion": "0.8.5",
   "package": "com.rexhub.createapparel.client.mixin",
   "compatibilityLevel": "JAVA_21",
+  "plugin": "com.rexhub.createapparel.client.ClientMixinPlugin",
   "client": [
+    "ModelPartAccessor",
     "RenderSystemAccessor",
     "GameRendererMixin",
+    "ShoppingBagHandMixin",
+    "PalRenderMixin",
     "MirrorGameRendererMixin",
     "MirrorLevelRendererMixin",
     "MirrorMinecraftMixin",
-    "CreativeInventoryGaugeMixin"
+    "CreativeInventoryGaugeMixin",
+    "HumanoidArmorLayerMixin",
+    "CustomHeadLayerMixin",
+    "ElytraLayerMixin",
+    "BacktankArmorLayerMixin"
   ],
   "injectors": {
     "defaultRequire": 1

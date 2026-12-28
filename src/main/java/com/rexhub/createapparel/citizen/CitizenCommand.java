@@ -25,10 +25,12 @@ public final class CitizenCommand {
 
     public static LiteralArgumentBuilder<CommandSourceStack> command() {
         return Commands.literal("citizen")
+                .then(com.rexhub.createapparel.commerce.CommerceCommand.citizen())
+                .then(Commands.literal("spawn")
                 .executes(context -> spawn(context.getSource(), ""))
                 .then(Commands.argument("options", StringArgumentType.greedyString())
                         .suggests((context, builder) -> suggest(builder))
-                        .executes(context -> spawn(context.getSource(), StringArgumentType.getString(context, "options"))));
+                        .executes(context -> spawn(context.getSource(), StringArgumentType.getString(context, "options")))));
     }
 
     public static CompletableFuture<Suggestions> suggest(SuggestionsBuilder builder) {

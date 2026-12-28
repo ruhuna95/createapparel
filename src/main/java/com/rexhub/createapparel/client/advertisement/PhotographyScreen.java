@@ -208,7 +208,6 @@ public final class PhotographyScreen extends AbstractContainerScreen<Photography
     }
 
     @Override public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        renderBackground(graphics, mouseX, mouseY, partialTick);
         super.render(graphics, mouseX, mouseY, partialTick);
         if (!selectionMenu.isOpen()) {
             renderTooltip(graphics, mouseX, mouseY);

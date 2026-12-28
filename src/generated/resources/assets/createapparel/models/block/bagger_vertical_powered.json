@@ -1,0 +1,8 @@
+{
+  "parent": "create:block/packager/block_vertical_powered",
+  "render_type": "minecraft:cutout_mipped",
+  "textures": {
+    "0": "createapparel:block/bagger/frame",
+    "5": "createapparel:block/bagger/powered"
+  }
+}

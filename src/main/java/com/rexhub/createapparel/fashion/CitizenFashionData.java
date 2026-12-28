@@ -11,7 +11,6 @@ public final class CitizenFashionData {
     private boolean forceFashion;
     private long cooldownUntil;
     private final Map<GarmentSlot, PurchasedRegisterRef> purchases = new EnumMap<>(GarmentSlot.class);
-    @Nullable private PurchasedRegisterRef lastRegister;
     private ItemStack desiredGarment = ItemStack.EMPTY;
     @Nullable private GarmentSlot desiredSlot;
     @Nullable private PurchasedRegisterRef desiredRegister;
@@ -19,7 +18,7 @@ public final class CitizenFashionData {
     public void setForceFashion(boolean value) { forceFashion = value; if (value) clearDesire(); }
     public long cooldownUntil() { return cooldownUntil; }
     public void cooldown(long until) { cooldownUntil = until; }
-    @Nullable public PurchasedRegisterRef purchasedRegister(GarmentSlot slot) { return purchases.getOrDefault(slot, lastRegister); }
+    @Nullable public PurchasedRegisterRef purchasedRegister(GarmentSlot slot) { return purchases.get(slot); }
     public void clearPurchase(GarmentSlot slot) { purchases.remove(slot); }
     public ItemStack desiredGarment() { return desiredGarment.copy(); }
     @Nullable public GarmentSlot desiredSlot() { return desiredSlot; }
@@ -28,12 +27,11 @@ public final class CitizenFashionData {
         desiredGarment = garment.copyWithCount(1); desiredSlot = slot; desiredRegister = register;
     }
     public void clearDesire() { desiredGarment = ItemStack.EMPTY; desiredSlot = null; desiredRegister = null; }
-    public void purchased(GarmentSlot slot, PurchasedRegisterRef register) { purchases.put(slot, register); lastRegister = register; }
+    public void purchased(GarmentSlot slot, PurchasedRegisterRef register) { purchases.put(slot, register); }
     public CompoundTag save() {
         CompoundTag tag = new CompoundTag();
         tag.putBoolean("ForceFashion", forceFashion);
         tag.putLong("CooldownUntil", cooldownUntil);
-        if (lastRegister != null) tag.put("LastRegister", lastRegister.save());
         CompoundTag slots = new CompoundTag();
         purchases.forEach((slot, register) -> slots.put(slot.getSerializedName(), register.save()));
         tag.put("Purchases", slots);
@@ -41,7 +39,6 @@ public final class CitizenFashionData {
     }
     public void load(CompoundTag tag) {
         forceFashion = tag.getBoolean("ForceFashion"); cooldownUntil = Math.max(0, tag.getLong("CooldownUntil"));
-        lastRegister = PurchasedRegisterRef.load(tag.getCompound("LastRegister"));
         purchases.clear(); clearDesire();
         for (var slot : GarmentSlot.values()) {
             var reference = PurchasedRegisterRef.load(tag.getCompound("Purchases").getCompound(slot.getSerializedName()));

@@ -72,6 +72,6 @@ public final class ModBlockEntities {
         event.registerBlockEntity(capability, LOOM.get(), (entity, side) -> entity.itemHandler());
         event.registerBlockEntity(capability, SEWING_MACHINE.get(), (entity, side) -> entity.itemHandler());
         event.registerBlockEntity(capability, SILKWORM_REARING_TRAY.get(), (entity, side) -> entity.itemHandler());
-        event.registerBlockEntity(capability, CLOTHING_RACK.get(), (entity, side) -> entity.isRemoved() ? null : entity.itemHandler());
+        event.registerBlockEntity(capability, CLOTHING_RACK.get(), (entity, side) -> entity.isRemoved() || entity.display().active() ? null : entity.itemHandler());
     }
 }

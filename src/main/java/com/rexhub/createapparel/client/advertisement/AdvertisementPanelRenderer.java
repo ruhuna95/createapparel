@@ -21,12 +21,13 @@ public final class AdvertisementPanelRenderer implements BlockEntityRenderer<Adv
         long time = panel.getLevel() == null ? 0 : panel.getLevel().getGameTime();
         int index = signage ? AdvertisementScenes.index(time, scenes.size()) : 0;
         var image = PhotoRenderCache.image(scenes.get(index).displayPhoto(), panel.width(), panel.height());
-        if (image == null) return;
-        draw(panel, pose, buffers, light, fallback, image.texture(), 255);
+        if (image != null) {
+            draw(panel, pose, buffers, light, fallback, image.texture(), 255);
+        }
         if (signage && scenes.size() > 1) {
-            var next = PhotoRenderCache.image(scenes.get((index + 1) % scenes.size()).displayPhoto(), panel.width(), panel.height());
             float fade = AdvertisementScenes.fade(time, partialTick);
-            if (next != null && fade > 0) draw(panel, pose, buffers, light, fallback, next.texture(), Math.round(255 * fade));
+            var next = PhotoRenderCache.nextImage(scenes.get((index + 1) % scenes.size()).displayPhoto(), panel.width(), panel.height(), fade);
+            if (image != null && next != null && fade > 0) draw(panel, pose, buffers, light, fallback, next.texture(), Math.round(255 * fade));
         }
     }
     private static void draw(AdvertisementPanelBlockEntity panel, PoseStack pose, MultiBufferSource buffers, int light,

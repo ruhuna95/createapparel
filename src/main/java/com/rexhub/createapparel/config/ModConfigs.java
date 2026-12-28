@@ -87,12 +87,14 @@ public final class ModConfigs {
     }
 
     public static final class Server {
+        public final com.rexhub.createapparel.commerce.EconomyConfig economy;
         public final ModConfigSpec.BooleanValue forceSyntheticFiberFallback;
         public final ModConfigSpec.BooleanValue forceMirrorCoatingFallback;
 
         private Server(ModConfigSpec.Builder builder) {
+            economy = new com.rexhub.createapparel.commerce.EconomyConfig(builder);
             builder.push("recipes");
-            forceSyntheticFiberFallback = builder.comment("Also enable heated sugar, slime and water mixing when Destroy is installed; keep the nylon recipe available. Restart the world/server after changing.")
+            forceSyntheticFiberFallback = builder.comment("Legacy setting. Nylon takes precedence whenever Destroy is present.")
                     .worldRestart().define("forceSyntheticFiberFallback", false);
             forceMirrorCoatingFallback = builder.comment("Also enable heated zinc, glowstone and water mixing when Destroy and silver are available; keep the Destroy recipe available. Without either prerequisite, fallback is automatic. Replaces COMMON recipes.mirror.enableMirrorCoatingFallback; set this key explicitly. Restart the world/server after changing.")
                     .worldRestart().define("forceMirrorCoatingFallback", false);
@@ -103,6 +105,7 @@ public final class ModConfigs {
     public enum MirrorQuality { OFF, LOW, MEDIUM, HIGH }
 
     public static final class Client {
+        public final ModConfigSpec.BooleanValue armorVisibilityToggle;
         public final ModConfigSpec.DoubleValue citizenLod0Distance, citizenLod1Distance, citizenLod2Distance, citizenLodHysteresis;
         public final ModConfigSpec.IntValue routeMarkerRenderDistance;
         public final ModConfigSpec.BooleanValue enabled;
@@ -118,6 +121,9 @@ public final class ModConfigs {
         public final ModConfigSpec.IntValue nearbyReflectionFps;
         public final ModConfigSpec.DoubleValue updateBudgetMillis;
         private Client(ModConfigSpec.Builder builder) {
+            builder.push("armorVisibilityToggle");
+            armorVisibilityToggle = builder.define("enabled", true);
+            builder.pop();
             builder.push("citizenRendering");
             citizenLod0Distance = builder.defineInRange("lod0Distance", 12.0, 1.0, 512.0);
             citizenLod1Distance = builder.defineInRange("lod1Distance", 32.0, 1.0, 512.0);

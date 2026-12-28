@@ -1,0 +1,7 @@
+{
+  "parent": "create:block/repackager/item",
+  "textures": {
+    "0": "createapparel:block/bagger/re_frame",
+    "2": "createapparel:block/bagger/idle"
+  }
+}

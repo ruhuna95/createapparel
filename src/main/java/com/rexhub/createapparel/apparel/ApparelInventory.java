@@ -7,16 +7,14 @@ public final class ApparelInventory extends ApparelLoadout {
     private static final String CHEST_PROFILE_TAG = "ChestProfile";
     private static final String SKIN_TONE_TAG = "SkinTone";
     private static final String FORCE_SKIN_TAG = "ForceSkin";
-    private static final String FORCE_HIDE_ARMOR_TAG = "ForceHideArmor";
+    private static final String ARMOR_VISIBILITY_TAG = "ArmorVisibility";
     private static final String LEGACY_BODY_MODE_OVERRIDE_TAG = "BodyModeOverride";
-    private static final String LEGACY_ARMOR_HIDDEN_OVERRIDE_TAG = "ArmorHiddenOverride";
-    private static final String LEGACY_ARMOR_VISIBILITY_OVERRIDE_TAG = "ArmorVisibilityOverride";
 
     private ArmProfile armProfile = ArmProfile.CLASSIC;
     private ChestProfile chestProfile = ChestProfile.FLAT;
     private SkinTone skinTone = SkinTone.NATURAL;
     private boolean forceSkin;
-    private boolean forceHideArmor;
+    private int armorVisibility;
 
     public ArmProfile armProfile() {
         return armProfile;
@@ -34,16 +32,12 @@ public final class ApparelInventory extends ApparelLoadout {
         return forceSkin || ApparelBodyMode.isActive(this);
     }
 
-    public boolean isArmorHidden() {
-        return forceHideArmor || ApparelBodyMode.isActive(this);
-    }
-
     public boolean forceSkin() {
         return forceSkin;
     }
 
-    public boolean forceHideArmor() {
-        return forceHideArmor;
+    public int armorVisibility() {
+        return armorVisibility;
     }
 
     void updateArmProfile(ArmProfile armProfile) {
@@ -71,9 +65,10 @@ public final class ApparelInventory extends ApparelLoadout {
         }
     }
 
-    public void setForceHideArmor(boolean forceHideArmor) {
-        if (this.forceHideArmor != forceHideArmor) {
-            this.forceHideArmor = forceHideArmor;
+    public void setArmorVisibility(ArmorVisibilitySlot slot, boolean visible) {
+        int updated = slot.set(armorVisibility, visible);
+        if (armorVisibility != updated) {
+            armorVisibility = updated;
             notifyChanged();
         }
     }
@@ -83,7 +78,7 @@ public final class ApparelInventory extends ApparelLoadout {
         chestProfile = source.chestProfile;
         skinTone = source.skinTone;
         forceSkin = source.forceSkin;
-        forceHideArmor = source.forceHideArmor;
+        armorVisibility = source.armorVisibility;
         armProfile = source.armProfile;
     }
 
@@ -93,7 +88,7 @@ public final class ApparelInventory extends ApparelLoadout {
         tag.putString(CHEST_PROFILE_TAG, chestProfile.getSerializedName());
         tag.putString(SKIN_TONE_TAG, skinTone.getSerializedName());
         tag.putBoolean(FORCE_SKIN_TAG, forceSkin);
-        tag.putBoolean(FORCE_HIDE_ARMOR_TAG, forceHideArmor);
+        tag.putByte(ARMOR_VISIBILITY_TAG, (byte) armorVisibility);
         return tag;
     }
 
@@ -111,14 +106,6 @@ public final class ApparelInventory extends ApparelLoadout {
         } else {
             forceSkin = tag.getBoolean(LEGACY_BODY_MODE_OVERRIDE_TAG);
         }
-        if (tag.contains(FORCE_HIDE_ARMOR_TAG, CompoundTag.TAG_BYTE)) {
-            forceHideArmor = tag.getBoolean(FORCE_HIDE_ARMOR_TAG);
-        } else if (tag.contains(LEGACY_ARMOR_HIDDEN_OVERRIDE_TAG, CompoundTag.TAG_BYTE)) {
-            forceHideArmor = tag.getBoolean(LEGACY_ARMOR_HIDDEN_OVERRIDE_TAG);
-        } else if (tag.contains(LEGACY_ARMOR_VISIBILITY_OVERRIDE_TAG, CompoundTag.TAG_BYTE)) {
-            forceHideArmor = tag.getBoolean(LEGACY_ARMOR_VISIBILITY_OVERRIDE_TAG);
-        } else {
-            forceHideArmor = false;
-        }
+        armorVisibility = tag.getByte(ARMOR_VISIBILITY_TAG) & ArmorVisibilitySlot.ALL;
     }
 }

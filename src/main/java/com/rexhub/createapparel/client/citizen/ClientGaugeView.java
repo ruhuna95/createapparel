@@ -6,6 +6,7 @@ import com.rexhub.createapparel.item.CitizenGaugeItem;
 import com.rexhub.createapparel.menu.CitizenGaugeMenu;
 import com.rexhub.createapparel.network.CitizenGaugeInfoPacket;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.nbt.Tag;
 import net.minecraft.world.phys.Vec3;
@@ -63,13 +64,13 @@ public final class ClientGaugeView {
     private static void clearView() { gauges = List.of(); territoryGauges = List.of(); territory = new ClientDistrictTerritory(); dimension = ""; snapshot = null; viewRevision = -1; nextResync = 0; }
     public static void resetRendering() { territory = new ClientDistrictTerritory(); territory.accept(territoryGauges); }
     @SubscribeEvent public static void unloadChunk(net.neoforged.neoforge.event.level.ChunkEvent.Unload event) {
-        if (event.getLevel().isClientSide()) territory.chunkChanged(event.getChunk().getPos().toLong());
+        if (event.getLevel() instanceof ClientLevel) territory.chunkChanged(event.getChunk().getPos().toLong());
     }
     @SubscribeEvent public static void loadChunk(net.neoforged.neoforge.event.level.ChunkEvent.Load event) {
-        if (event.getLevel().isClientSide()) territory.chunkChanged(event.getChunk().getPos().toLong());
+        if (event.getLevel() instanceof ClientLevel) territory.chunkChanged(event.getChunk().getPos().toLong());
     }
     @SubscribeEvent public static void unloadLevel(net.neoforged.neoforge.event.level.LevelEvent.Unload event) {
-        if (event.getLevel().isClientSide()) clearView();
+        if (event.getLevel() instanceof ClientLevel) clearView();
     }
     @SubscribeEvent public static void logout(ClientPlayerNetworkEvent.LoggingOut event) { clearView(); selected = null; }
     @SubscribeEvent public static void districtHint(RenderGuiEvent.Post event) {

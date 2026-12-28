@@ -9,9 +9,17 @@ import net.minecraft.world.flag.FeatureFlags;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.CropBlock;
+import net.minecraft.world.level.storage.loot.LootTable;
+import net.minecraft.world.level.storage.loot.LootPool;
+import net.minecraft.world.level.storage.loot.entries.LootItem;
+import net.minecraft.world.level.storage.loot.functions.SetItemCountFunction;
+import net.minecraft.world.level.storage.loot.providers.number.UniformGenerator;
+import net.minecraft.world.level.storage.loot.providers.number.BinomialDistributionGenerator;
+import net.minecraft.world.level.storage.loot.providers.number.ConstantValue;
 import net.minecraft.world.level.storage.loot.predicates.LootItemBlockStatePropertyCondition;
 import net.neoforged.neoforge.registries.DeferredHolder;
 
+import com.rexhub.createapparel.commerce.ShoppingBags;
 import java.util.Set;
 
 public final class ModBlockLootSubProvider extends BlockLootSubProvider {
@@ -21,7 +29,6 @@ public final class ModBlockLootSubProvider extends BlockLootSubProvider {
 
     @Override
     protected void generate() {
-        dropSelf(com.rexhub.createapparel.fashion.FashionRegistries.CASH_REGISTER.get());
         dropSelf(com.rexhub.createapparel.advertisement.AdvertisementRegistries.SIGNAGE_BROADCASTER.get());
         dropSelf(com.rexhub.createapparel.advertisement.AdvertisementRegistries.BILLBOARD_PANEL.get());
         dropSelf(com.rexhub.createapparel.advertisement.AdvertisementRegistries.SIGNAGE_PANEL.get());
@@ -51,6 +58,8 @@ public final class ModBlockLootSubProvider extends BlockLootSubProvider {
                                                 .copyComponents(net.minecraft.world.level.storage.loot.functions.CopyComponentsFunction.Source.BLOCK_ENTITY)
                                                 .include(net.minecraft.core.component.DataComponents.BLOCK_ENTITY_DATA)))));
         dropSelf(ModBlocks.LOOM.get());
+        dropSelf(ShoppingBags.BAGGER.get());
+        dropSelf(ShoppingBags.RE_BAGGER.get());
         dropSelf(ModBlocks.SEWING_MACHINE.get());
         dropSelf(ModBlocks.WALL_HANGER.get());
         dropSelf(ModBlocks.CLIP_WALL_HANGER.get());
@@ -60,17 +69,16 @@ public final class ModBlockLootSubProvider extends BlockLootSubProvider {
     }
 
     private void addCropDrops(Block crop, Item produce, Item seeds) {
-        add(
-                crop,
-                createCropDrops(
-                        crop,
-                        produce,
-                        seeds,
-                        LootItemBlockStatePropertyCondition.hasBlockStateProperties(crop)
-                                .setProperties(StatePropertiesPredicate.Builder.properties()
-                                        .hasProperty(CropBlock.AGE, CropBlock.MAX_AGE))
-                )
-        );
+        var mature = LootItemBlockStatePropertyCondition.hasBlockStateProperties(crop)
+                .setProperties(StatePropertiesPredicate.Builder.properties().hasProperty(CropBlock.AGE, CropBlock.MAX_AGE));
+        var amount = seeds == ModItems.FLAX_SEEDS.get()
+                ? SetItemCountFunction.setCount(BinomialDistributionGenerator.binomial(1, 0.25F), true)
+                : SetItemCountFunction.setCount(UniformGenerator.between(1, seeds == ModItems.COTTON_SEEDS.get() ? 3 : 2));
+        add(crop, applyExplosionDecay(crop, LootTable.lootTable()
+                .withPool(LootPool.lootPool().setRolls(ConstantValue.exactly(1))
+                        .add(LootItem.lootTableItem(produce).when(mature).otherwise(LootItem.lootTableItem(seeds))))
+                .withPool(LootPool.lootPool().setRolls(ConstantValue.exactly(1)).when(mature)
+                        .add(LootItem.lootTableItem(seeds).apply(amount)))));
     }
 
     @Override

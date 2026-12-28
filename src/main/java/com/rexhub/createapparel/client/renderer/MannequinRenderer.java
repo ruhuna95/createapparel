@@ -3,13 +3,18 @@ package com.rexhub.createapparel.client.renderer;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import com.rexhub.createapparel.CreateApparel;
+import com.rexhub.createapparel.apparel.ApparelLoadout;
 import com.rexhub.createapparel.apparel.ArmProfile;
 import com.rexhub.createapparel.client.CreateApparelClient;
+import com.rexhub.createapparel.client.garment.CitizenMaterials;
+import com.rexhub.createapparel.client.garment.FlexibleGeometryCache;
 import com.rexhub.createapparel.client.garment.GarmentRenderContext;
 import com.rexhub.createapparel.client.garment.LoadoutRenderSnapshot;
+import com.rexhub.createapparel.client.mirror.MirrorRenderManager;
 import com.rexhub.createapparel.client.model.MannequinModel;
 import com.rexhub.createapparel.entity.Mannequin;
 import com.rexhub.createapparel.entity.MannequinForm;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.entity.EntityRenderer;
@@ -37,8 +42,14 @@ public final class MannequinRenderer extends EntityRenderer<Mannequin> {
         model.apply(entity.variant().form(), entity.mannequinState().pose());
         var cached = snapshots.get(entity);
         if (cached == null || cached.revision() != entity.mannequinState().revision()) {
-            cached = new CachedLoadout(entity.mannequinState().revision(), new LoadoutRenderSnapshot(
-                    entity.mannequinState().loadout(), entity.variant().armProfile(), entity.variant().chestProfile()));
+            var state = entity.mannequinState();
+            var snapshot = cached == null ? null : cached.snapshot();
+            if (snapshot == null || snapshot.armProfile() != entity.variant().armProfile()
+                    || snapshot.chestProfile() != entity.variant().chestProfile() || !snapshot.matches(state.loadout())) {
+                if (snapshot != null) FlexibleGeometryCache.forget(snapshot);
+                snapshot = new LoadoutRenderSnapshot(state.loadout(), entity.variant().armProfile(), entity.variant().chestProfile());
+            }
+            cached = new CachedLoadout(state.revision(), snapshot, layered(state.loadout()));
             snapshots.put(entity, cached);
         }
         poseStack.pushPose();
@@ -47,7 +58,10 @@ public final class MannequinRenderer extends EntityRenderer<Mannequin> {
         poseStack.pushPose();
         poseStack.translate(0, entity.variant().form().modelOriginPixels() / 16.0F, 0);
         poseStack.scale(-1, -1, 1);
-        var vertices = buffer.getBuffer(RenderType.entityCutoutNoCull(getTextureLocation(entity)));
+        var materials = distant(entity) ? CitizenMaterials.wrap(buffer) : buffer;
+        var texture = getTextureLocation(entity);
+        if (materials instanceof CitizenMaterials page) page.prepareMannequin(texture);
+        var vertices = materials.getBuffer(RenderType.entityCutoutNoCull(texture));
         model.renderSupport(poseStack, vertices, light, OverlayTexture.NO_OVERLAY);
         poseStack.popPose();
         poseStack.translate(0, entity.variant().form().bodyOriginHeight(), 0);
@@ -61,10 +75,21 @@ public final class MannequinRenderer extends EntityRenderer<Mannequin> {
         }
         model.renderToBuffer(poseStack, vertices,
                 light, OverlayTexture.NO_OVERLAY, -1);
-        CommonGarmentRenderer.renderHumanoid(new GarmentRenderContext(model, cached.snapshot()),
-                poseStack, buffer, light, OverlayTexture.NO_OVERLAY);
+        if (!(materials instanceof CitizenMaterials page) || !cached.layered()
+                || !MannequinGeometry.render(entity, model, cached.snapshot(), poseStack, page, light, OverlayTexture.NO_OVERLAY)) {
+            CommonGarmentRenderer.renderHumanoid(new GarmentRenderContext(model, cached.snapshot()),
+                    poseStack, materials, light, OverlayTexture.NO_OVERLAY);
+        }
         poseStack.popPose();
         super.render(entity, yaw, partialTick, poseStack, buffer, light);
+    }
+
+    private static boolean distant(Mannequin entity) {
+        var minecraft = Minecraft.getInstance();
+        if (entity.level() != minecraft.level || entity.level().getEntity(entity.getId()) != entity) return false;
+        var mirrors = MirrorRenderManager.INSTANCE;
+        var camera = mirrors.isRenderingReflection() ? mirrors.reflectionCamera() : minecraft.gameRenderer.getMainCamera();
+        return camera.getPosition().distanceToSqr(entity.position()) >= 12 * 12;
     }
 
     @Override
@@ -73,5 +98,18 @@ public final class MannequinRenderer extends EntityRenderer<Mannequin> {
                 "textures/entity/mannequin/" + entity.variant().color().id() + ".png");
     }
 
-    private record CachedLoadout(long revision, LoadoutRenderSnapshot snapshot) { }
+    public void forget(Mannequin entity) {
+        var previous = snapshots.remove(entity);
+        if (previous != null) FlexibleGeometryCache.forget(previous.snapshot());
+    }
+
+    private static boolean layered(ApparelLoadout loadout) {
+        int count = 0;
+        for (int i = 0; i < loadout.getSlots(); i++) {
+            if (!loadout.getStackInSlot(i).isEmpty() && ++count == 2) return true;
+        }
+        return false;
+    }
+
+    private record CachedLoadout(long revision, LoadoutRenderSnapshot snapshot, boolean layered) { }
 }

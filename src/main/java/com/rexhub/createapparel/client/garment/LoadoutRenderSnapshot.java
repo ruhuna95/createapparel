@@ -30,6 +30,15 @@ public final class LoadoutRenderSnapshot implements GarmentRenderSource {
         this.chestProfile = chestProfile;
     }
 
+    public boolean matches(ApparelLoadout loadout) {
+        for (var slot : GarmentSlot.values()) {
+            if (slots.contains(slot) != loadout.supports(slot)
+                    || !ItemStack.matches(contents.get(slot.ordinal()), loadout.getStack(slot))
+                    || !styles.getOrDefault(slot, EquippedStyleState.EMPTY).equals(loadout.styleState(slot))) return false;
+        }
+        return true;
+    }
+
     private Optional<ClientGarmentAssets.ResolvedGarment> resolve(GarmentSlot slot) {
         ItemStack stack = contents.get(slot.ordinal());
         return stack.isEmpty() || !slots.contains(slot) ? Optional.empty()

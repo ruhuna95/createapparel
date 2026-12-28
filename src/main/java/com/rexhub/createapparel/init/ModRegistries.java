@@ -1,5 +1,6 @@
 package com.rexhub.createapparel.init;
 
+import com.rexhub.createapparel.commerce.ShoppingBags;
 import com.mojang.serialization.Codec;
 import com.rexhub.createapparel.CreateApparel;
 import com.rexhub.createapparel.recipe.ModRecipeTypes;
@@ -52,7 +53,7 @@ public final class ModRegistries {
 
     public static void register(IEventBus modEventBus) {
         ModBlocks.bootstrap();
-        com.rexhub.createapparel.fashion.FashionRegistries.bootstrap();
+        ShoppingBags.bootstrap();
         com.rexhub.createapparel.photo.PhotoRegistries.bootstrap();
         com.rexhub.createapparel.advertisement.AdvertisementRegistries.bootstrap();
         ModMirrors.bootstrap();

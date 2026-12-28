@@ -1,0 +1,7 @@
+{
+  "parent": "create:block/packager/item",
+  "textures": {
+    "0": "createapparel:block/bagger/frame",
+    "2": "createapparel:block/bagger/idle"
+  }
+}

@@ -19,6 +19,7 @@ public final class ModJapaneseLanguageProvider extends LanguageProvider {
 
     @Override
     protected void addTranslations() {
+        add("gui.createapparel.toggle_armor", "防具の表示切り替え");
         FashionLanguage.add(this::add, true);
         addItem(ModItems.OLD_CLOTH, "古布");
         add("entity.minecraft.villager.createapparel.tailor", "被服職人");

@@ -1,5 +1,7 @@
 package com.rexhub.createapparel.client.apparel;
 
+import com.rexhub.createapparel.client.garment.FlexibleGeometryCache;
+
 import com.rexhub.createapparel.apparel.ApparelInventory;
 import com.rexhub.createapparel.apparel.ArmProfile;
 import com.rexhub.createapparel.apparel.ChestProfile;
@@ -37,7 +39,7 @@ public final class ClientApparelInventories {
             List<ItemStack> contents,
             Map<GarmentSlot, EquippedStyleState> styles,
             boolean forceSkin,
-            boolean forceHideArmor,
+            int armorVisibility,
             ArmProfile armProfile,
             ChestProfile chestProfile,
             SkinTone skinTone
@@ -50,12 +52,17 @@ public final class ClientApparelInventories {
                 contents.stream().map(ItemStack::copy).toList(),
                 Map.copyOf(styles),
                 forceSkin,
-                forceHideArmor,
+                armorVisibility,
                 armProfile,
                 chestProfile,
                 skinTone
         ));
-        RENDER_SNAPSHOTS.remove(playerId);
+        discardSnapshot(playerId);
+    }
+
+    private static void discardSnapshot(int playerId) {
+        var previous = RENDER_SNAPSHOTS.remove(playerId);
+        if (previous != null) FlexibleGeometryCache.forget(previous);
     }
 
     public static ApparelRenderSnapshot snapshot(Player player) {
@@ -66,13 +73,14 @@ public final class ClientApparelInventories {
     private static ApparelRenderSnapshot snapshot(int playerId, ArmProfile armProfile) {
         ApparelRenderSnapshot existing = RENDER_SNAPSHOTS.get(playerId);
         if (existing != null && existing.armProfile() == armProfile) return existing;
+        if (existing != null) FlexibleGeometryCache.forget(existing);
         return RENDER_SNAPSHOTS.compute(playerId, (ignored, previous) -> {
             PlayerApparelState state = STATE_BY_PLAYER.get(playerId);
             return state == null
-                    ? new ApparelRenderSnapshot(playerId, 0, EMPTY_CONTENTS, Map.of(), false, false,
+                    ? new ApparelRenderSnapshot(playerId, 0, EMPTY_CONTENTS, Map.of(), false, 0,
                             armProfile, ChestProfile.FLAT, SkinTone.NATURAL)
                     : new ApparelRenderSnapshot(playerId, state.revision(), state.contents(), state.styles(),
-                            state.forceSkin(), state.forceHideArmor(), state.armProfile(), state.chestProfile(), state.skinTone());
+                            state.forceSkin(), state.armorVisibility(), state.armProfile(), state.chestProfile(), state.skinTone());
         });
     }
 
@@ -116,10 +124,6 @@ public final class ClientApparelInventories {
         return snapshot(player).bodyMode();
     }
 
-    public static boolean isArmorHidden(Player player) {
-        return snapshot(player).armorHidden();
-    }
-
     public static ArmProfile armProfile(Player player) {
         PlayerApparelState state = STATE_BY_PLAYER.get(player.getId());
         return state != null ? state.armProfile() : ArmProfile.defaultFor(player);
@@ -143,12 +147,13 @@ public final class ClientApparelInventories {
 
     static void remove(int playerId) {
         STATE_BY_PLAYER.remove(playerId);
-        RENDER_SNAPSHOTS.remove(playerId);
+        discardSnapshot(playerId);
     }
 
     static void clear() {
         STATE_BY_PLAYER.clear();
         RENDER_SNAPSHOTS.clear();
+        FlexibleGeometryCache.clear();
         activePreview = null;
         RuntimeGarmentTextureCache.clear();
         FlatGarmentGeometry.clearCache();
@@ -171,7 +176,7 @@ public final class ClientApparelInventories {
             throw new IllegalArgumentException("Invalid wardrobe preview inventory size: " + contents.size());
         }
         return new ApparelRenderSnapshot(player.getId(), revision(player), contents, styles,
-                forceSkin(player), forceHideArmor(player), armProfile(player), chestProfile, skinTone);
+                forceSkin(player), armorVisibility(player), armProfile(player), chestProfile, skinTone);
     }
 
     public static void withPreview(ApparelRenderSnapshot snapshot, Runnable renderer) {
@@ -189,9 +194,9 @@ public final class ClientApparelInventories {
         return state != null && state.forceSkin();
     }
 
-    private static boolean forceHideArmor(Player player) {
+    private static int armorVisibility(Player player) {
         PlayerApparelState state = STATE_BY_PLAYER.get(player.getId());
-        return state != null && state.forceHideArmor();
+        return state == null ? 0 : state.armorVisibility();
     }
 
     private record PlayerApparelState(
@@ -199,7 +204,7 @@ public final class ClientApparelInventories {
             List<ItemStack> contents,
             Map<GarmentSlot, EquippedStyleState> styles,
             boolean forceSkin,
-            boolean forceHideArmor,
+            int armorVisibility,
             ArmProfile armProfile,
             ChestProfile chestProfile,
             SkinTone skinTone

@@ -12,7 +12,7 @@ public record RecipeRouteSelection(boolean destroyLoaded, boolean forceSynthetic
 
     public boolean useFallback(Product product, boolean silverAvailable) {
         return !useDestroy(product, silverAvailable) || switch (product) {
-            case SYNTHETIC_FIBER -> forceSyntheticFiberFallback;
+            case SYNTHETIC_FIBER -> false;
             case MIRROR_COATING -> forceMirrorCoatingFallback;
         };
     }

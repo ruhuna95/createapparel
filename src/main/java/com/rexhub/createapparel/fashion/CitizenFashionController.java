@@ -1,7 +1,6 @@
 package com.rexhub.createapparel.fashion;
 
 import com.rexhub.createapparel.apparel.ApparelLoadout;
-import com.rexhub.createapparel.citizen.population.CitizenIntent;
 import com.rexhub.createapparel.citizen.population.CitizenPopulationManager;
 import com.rexhub.createapparel.citizen.route.CitizenActivityScheduler;
 import com.rexhub.createapparel.config.ModConfigs;
@@ -32,15 +31,12 @@ public final class CitizenFashionController {
     }
     public void tick() {
         if (!(citizen.level() instanceof ServerLevel level) || !citizen.isAlive()) return;
+        citizen.shopping().tick();
+        if (!citizen.shopping().idle()) { removed(); return; }
         var fashion = citizen.citizenState().fashion();
         var intent = citizen.intents().active();
-        if (fashion.forceFashion()) {
-            removed();
-            if (intent != null && intent.source() == CitizenIntent.Source.FASHION) citizen.intents().cancel();
-            fashion.clearDesire(); return;
-        }
+        boolean observeFashion = !fashion.forceFashion();
         long now = level.getGameTime();
-        if (fashion.desiredRegister() != null && (intent == null || intent.source() != CitizenIntent.Source.FASHION)) finish(false);
         if (citizen.isNoAi() || citizen.isPassenger() || citizen.isLeashed() || now < fashion.cooldownUntil()
                 || intent != null || CitizenPopulationManager.get(level).reserved(citizen.getUUID())
                 || CitizenActivityScheduler.get(level).state(citizen) == CitizenActivityScheduler.State.THROTTLED) { removed(); return; }
@@ -48,57 +44,26 @@ public final class CitizenFashionController {
             nextObservation = now + 20 + Math.floorMod(citizen.getUUID().hashCode(), ModConfigs.COMMON.fashion.observationTicks.get());
             nextShopping = now + ModConfigs.COMMON.fashion.shoppingTicks.get(); return;
         }
-        if (now < nextObservation && now < nextShopping) return;
+        if ((!observeFashion || now < nextObservation) && now < nextShopping) {
+            if (!observeFashion && now >= nextObservation) removed();
+            return;
+        }
         var budget = BUDGETS.computeIfAbsent(level, ignored -> new Budget());
         if (budget.tick != now) { budget.tick = now; budget.events = 0; }
         budget.waiting.add(this);
         if (budget.events >= ModConfigs.COMMON.fashion.eventBudget.get() || budget.waiting.iterator().next() != this) return;
         budget.waiting.remove(this);
         budget.events++;
-        if (now >= nextObservation) {
+        if (observeFashion && now >= nextObservation) {
             nextObservation = now + ModConfigs.COMMON.fashion.observationTicks.get() + citizen.getRandom().nextInt(100);
             observe(level, now);
         } else {
             nextShopping = now + ModConfigs.COMMON.fashion.shoppingTicks.get() + citizen.getRandom().nextInt(200);
-            if (citizen.getRandom().nextDouble() < ModConfigs.COMMON.fashion.shoppingChance.get()) shop(level);
+            if (citizen.getRandom().nextDouble() < ModConfigs.COMMON.fashion.shoppingChance.get()) citizen.shopping().start();
         }
     }
-    public void arrived() {
-        var fashion = citizen.citizenState().fashion();
-        var reference = fashion.desiredRegister();
-        var slot = fashion.desiredSlot();
-        if (!(citizen.level() instanceof ServerLevel level) || reference == null || slot == null || fashion.forceFashion()) { finish(false); return; }
-        var register = reference.resolve(level);
-        if (register == null || !register.isOpen() || citizen.position().distanceToSqr(Vec3.atCenterOf(register.getBlockPos())) > 16) { finish(false); return; }
-        var candidate = RetailPurchase.select(citizen, register, slot, true);
-        if (candidate == null && citizen.getRandom().nextDouble() < ModConfigs.COMMON.fashion.impulseChance.get())
-            candidate = RetailPurchase.select(citizen, register, slot, false);
-        finish(candidate != null && RetailPurchase.purchase(citizen, register, candidate));
-    }
-    private void finish(boolean success) {
-        var fashion = citizen.citizenState().fashion();
-        fashion.clearDesire();
-        fashion.cooldown(citizen.level().getGameTime() + (success ? ModConfigs.COMMON.fashion.purchaseCooldown.get() : ModConfigs.COMMON.fashion.failureCooldown.get()));
-    }
-    private boolean desire(net.minecraft.world.item.ItemStack stack, GarmentSlot slot, @Nullable PurchasedRegisterRef reference) {
-        if (!(citizen.level() instanceof ServerLevel level) || reference == null) return false;
-        var register = reference.resolve(level);
-        if (register == null || !register.isOpen()) return false;
-        var targetDistrict = CitizenPopulationManager.get(level).physicalDistrict(Vec3.atCenterOf(reference.lastKnownPos()));
-        var intent = new CitizenIntent(CitizenIntent.Source.FASHION, CitizenIntent.DestinationType.POSITION,
-                Vec3.atBottomCenterOf(reference.lastKnownPos().relative(register.getBlockState().getValue(net.minecraft.world.level.block.HorizontalDirectionalBlock.FACING))),
-                targetDistrict == null ? null : targetDistrict.districtId(), level.getGameTime(),
-                level.getGameTime() + ModConfigs.COMMON.populationIntentTimeout.get(), 0);
-        if (!citizen.intents().request(intent)) return false;
-        citizen.citizenState().fashion().desire(stack, slot, reference); return true;
-    }
-    private void shop(ServerLevel level) {
-        var registers = FashionWorldIndex.get(level).registers(citizen.position(), 32).stream().filter(CashRegisterBlockEntity::isOpen).toList();
-        if (registers.isEmpty()) return;
-        var register = registers.get(citizen.getRandom().nextInt(registers.size()));
-        var candidate = RetailPurchase.select(citizen, register, null, false);
-        if (candidate != null) desire(candidate.stack(), candidate.slot(), register.reference());
-    }
+    public void arrived() { citizen.shopping().arrived(); }
+
     private void observe(ServerLevel level, long now) {
         List<Source> sources = new ArrayList<>();
         var config = ModConfigs.COMMON.fashion;
@@ -112,7 +77,9 @@ public final class CitizenFashionController {
         }
         for (var mannequin : level.getEntitiesOfClass(Mannequin.class, area, entity -> entity.mannequinState().linkedRegister() != null)) {
             sources.add(new Source(mannequin.getUUID(), mannequin.getEyePosition(), mannequin.mannequinState().loadout(),
-                    slot -> mannequin.mannequinState().linkedRegister(), sameDistrict(level, mannequin.position())
+                    slot -> com.rexhub.createapparel.commerce.Offer.from(mannequin).stream()
+                            .filter(o -> o.source().line() == slot.ordinal()).map(com.rexhub.createapparel.commerce.Offer::source)
+                            .findFirst().orElse(null), sameDistrict(level, mannequin.position())
                     ? config.sameMannequinPoints.get() : config.otherMannequinPoints.get(), true));
             if (sources.size() >= 64) break;
         }
@@ -131,7 +98,10 @@ public final class CitizenFashionController {
             if (citizen.getRandom().nextDouble() < FashionEvaluator.probability(points, config.pointScale.get())
                     && citizen.getRandom().nextInt(++successes) == 0) selected = slot;
         }
-        if (selected != null) desire(source.loadout().getStack(selected), selected, source.register().apply(selected));
+        if (selected != null) {
+            var origin = source.register().apply(selected);
+            if (origin != null) citizen.shopping().choose(origin, source.loadout().getStack(selected), selected);
+        }
     }
     public boolean sameDistrict(ServerLevel level, Vec3 position) {
         var population = CitizenPopulationManager.get(level);

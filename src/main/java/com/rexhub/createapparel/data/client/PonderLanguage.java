@@ -8,7 +8,15 @@ final class PonderLanguage {
 
     static void add(BiConsumer<String, String> add, boolean japanese) {
         add.accept("createapparel.ponder.tag.retail", japanese ? "衣服の店舗" : "Apparel Shops");
-        add.accept("createapparel.ponder.tag.retail.description", japanese ? "店員・在庫・展示品のリンク" : "Cashiers, storage and linked displays");
+        add.accept("createapparel.ponder.tag.retail.description", japanese ? "倉庫番・在庫・展示品のつなぎ方" : "Stock Keepers, storage and linked displays");
+        String bags = "createapparel.ponder.shopping_bags.";
+        add.accept(bags + "header", japanese ? "ショッピングバッグへの梱包" : "Packing orders in shopping bags");
+        var instructions = com.rexhub.createapparel.guide.RetailGuide.PACKING;
+        for (int i = 0; i < instructions.length; i++) add.accept(bags + "text_" + (i + 1), instructions[i][japanese ? 1 : 0]);
+        String rebag = "createapparel.ponder.repacking_bags.";
+        add.accept(rebag + "header", japanese ? "分割された注文の再袋詰め" : "Combining split orders with a Re-Bagger");
+        var repacking = com.rexhub.createapparel.guide.RetailGuide.REPACKING;
+        for (int i = 0; i < repacking.length; i++) add.accept(rebag + "text_" + (i + 1), repacking[i][japanese ? 1 : 0]);
         String retail = "createapparel.ponder." + com.rexhub.createapparel.guide.RetailGuide.ID + ".";
         add.accept(retail + "header", com.rexhub.createapparel.guide.RetailGuide.title(japanese));
         for (int index = 0; index < com.rexhub.createapparel.guide.RetailGuide.textCount(); index++)

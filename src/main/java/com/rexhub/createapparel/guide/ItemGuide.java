@@ -10,7 +10,7 @@ import java.util.Locale;
 public enum ItemGuide {
     SPINNING, LOOM, SEWING, PATTERN, PHONE, WARDROBE, HANGER, CLIP_HANGER, RACK, CLIP_RACK,
     REARING, MANNEQUIN, GARMENT, FABRIC, THREAD, FIBER, CROP, SEEDS, COCOON, DYE, GAUGE,
-    CITIZEN_EGG, SILKWORM_EGG, JEWELRY_BASE, MIRROR, COATING, REGISTER, CAMERA, PHOTO, ADVERTISEMENT, BROADCASTER, OLD_CLOTH;
+    CITIZEN_EGG, SILKWORM_EGG, JEWELRY_BASE, MIRROR, COATING, BAGGER, RE_BAGGER, BAG, CAMERA, PHOTO, ADVERTISEMENT, BROADCASTER, OLD_CLOTH;
 
     public String translationBase() {
         return this == REARING ? "block.createapparel.silkworm_rearing_tray"
@@ -33,7 +33,7 @@ public enum ItemGuide {
     }
 
     public boolean hasPonder() {
-        return this == SPINNING || this == LOOM || this == SEWING || this == REARING || this == REGISTER;
+        return this == SPINNING || this == LOOM || this == SEWING || this == REARING || this == RACK || this == CLIP_RACK || this == MANNEQUIN || this == BAGGER || this == RE_BAGGER;
     }
 
     public boolean hasExistingSummary() {
@@ -48,6 +48,9 @@ public enum ItemGuide {
             throw new IllegalArgumentException("Not an Apparel item: " + id);
         }
         String path = id.getPath();
+        if (path.startsWith("shopping_bag_")) return BAG;
+        if (path.equals("bagger")) return BAGGER;
+        if (path.equals("re_bagger")) return RE_BAGGER;
         if (path.endsWith("_fabric")) return FABRIC;
         if (path.endsWith("_thread")) return THREAD;
         if (path.endsWith("_fiber")) return FIBER;
@@ -62,7 +65,6 @@ public enum ItemGuide {
             case "sewing_machine" -> SEWING;
             case "sewing_pattern" -> PATTERN;
             case "smart_phone" -> PHONE;
-            case "cash_register" -> REGISTER;
             case "camera" -> CAMERA;
             case "advertising_photo" -> PHOTO;
             case "poster", "billboard_panel", "signage_panel" -> ADVERTISEMENT;

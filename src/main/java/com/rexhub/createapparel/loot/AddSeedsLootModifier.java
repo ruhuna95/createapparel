@@ -43,9 +43,9 @@ public final class AddSeedsLootModifier extends LootModifier {
     }
 
     private static Item randomSeed(LootContext context) {
-        return switch (context.getRandom().nextInt(3)) {
-            case 0 -> ModItems.COTTON_SEEDS.get();
-            case 1 -> ModItems.FLAX_SEEDS.get();
+        return switch (context.getRandom().nextInt(8)) {
+            case 0, 1, 2, 3 -> ModItems.COTTON_SEEDS.get();
+            case 7 -> ModItems.FLAX_SEEDS.get();
             default -> ModItems.HEMP_SEEDS.get();
         };
     }

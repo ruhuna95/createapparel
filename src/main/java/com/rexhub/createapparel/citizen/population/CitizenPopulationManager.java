@@ -377,7 +377,7 @@ public final class CitizenPopulationManager implements CitizenGatewayAccess {
         var state = citizen.citizenState().population();
         var active = citizen.intents().active();
         var mode = citizen.citizenState().behavior().mode();
-        return citizen.level() == level && citizen.isAlive() && !citizen.isRemoved() && !citizen.isNoAi() && !citizen.interaction().active() && !citizen.isPassenger() && !citizen.isLeashed()
+        return citizen.level() == level && citizen.isAlive() && !citizen.isRemoved() && !citizen.isNoAi() && !citizen.interaction().active() && !citizen.isPassenger() && !citizen.shopping().busy() && !citizen.isLeashed()
                 && !state.independent() && !state.force() && district.equals(state.districtId()) && state.transferCooldownUntil() <= level.getGameTime()
                 && !reserved(citizen.getUUID()) && (active == null || active.source() == CitizenIntent.Source.IMPULSE_VISIT)
                 && mode != CitizenBehaviorMode.FOLLOW && mode != CitizenBehaviorMode.POSE
@@ -409,6 +409,7 @@ public final class CitizenPopulationManager implements CitizenGatewayAccess {
             if (gauge == null) { queuedGauges.remove(id); continue; }
             if (data.moving(id) && reconcileMoving(id)) { queuedGauges.remove(id); continue; }
             boolean gaugeLoaded = loaded(gauge);
+            if (!gauge.source()) economy(gauge);
             if (!data.moving(id) && CitizenNavigation.hasLoadedRegion(level, gauge.pos(), 0) && !gaugeLoaded) {
                 if (level.getBlockEntity(gauge.pos()) instanceof CitizenGaugeBlockEntity entity && entity.hasPanel(gauge.slot())) { register(entity, gauge.slot()); gauges.addLast(id); }
                 else { remove(id); queuedGauges.remove(id); }
@@ -416,7 +417,7 @@ public final class CitizenPopulationManager implements CitizenGatewayAccess {
             }
             gauges.addLast(id);
             if (gaugeLoaded && !gauge.source() && level.getBlockEntity(gauge.pos()) instanceof CitizenGaugeBlockEntity entity)
-                entity.refreshDistrictStatus(gauge.slot(), gauge.districtId(), gauge.name(), data.population(gauge.districtId()), gauge.target());
+                entity.refreshDistrictStatus(gauge.slot(), gauge.districtId(), gauge.name(), data.population(gauge.districtId()), gauge.target(), data.economy(gauge.districtId()).rank().ordinal());
             if (!gaugeLoaded || gauge.influx() || now < nextEvaluation.getOrDefault(id, 0L)) continue;
             nextEvaluation.put(id, now + 100 + Math.floorMod(id.hashCode(), 40));
             if (gauge.outflow()) {
@@ -604,7 +605,7 @@ public final class CitizenPopulationManager implements CitizenGatewayAccess {
     }
     private boolean canAdjustRouteMode(Citizen citizen) {
         var state = citizen.citizenState().population();
-        return data.district(state.districtId()) != null && !state.independent() && !state.force() && !citizen.isNoAi() && !citizen.interaction().active() && !citizen.isPassenger() && !citizen.isLeashed()
+        return data.district(state.districtId()) != null && !state.independent() && !state.force() && !citizen.isNoAi() && !citizen.interaction().active() && !citizen.isPassenger() && !citizen.shopping().busy() && !citizen.isLeashed()
                 && citizen.intents().active() == null && !reserved(citizen.getUUID()) && !citizen.routeMovement().hasDestination();
     }
     private int citizenCooldown() { return jitter(Math.max(ModConfigs.COMMON.populationCitizenCooldown.get(), ModConfigs.COMMON.populationGaugeCooldown.get() * 2)); }
@@ -630,5 +631,12 @@ public final class CitizenPopulationManager implements CitizenGatewayAccess {
             var request = new PopulationRequest(requester, chain.createdAt());
             request.attempted(level.getGameTime(), ModConfigs.COMMON.populationRetryTicks.get()); requests.putIfAbsent(requester, request); refreshRequest(requester);
         }
+    }
+
+    public com.rexhub.createapparel.commerce.DistrictEconomy economy(CitizenGauge gauge) {
+        var economy = data.economy(gauge.districtId());
+        economy.update(Math.floorDiv(level.getDayTime(), 24000L), loaded(gauge), data.population(gauge.districtId()),
+                com.rexhub.createapparel.commerce.Currency.current());
+        return economy;
     }
 }

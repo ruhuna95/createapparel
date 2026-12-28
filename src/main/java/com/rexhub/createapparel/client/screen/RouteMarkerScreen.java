@@ -239,7 +239,7 @@ public final class RouteMarkerScreen extends AbstractContainerScreen<RouteMarker
     }
 
     @Override public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        renderBackground(graphics, mouseX, mouseY, partialTick); super.render(graphics, mouseX, mouseY, partialTick);
+        super.render(graphics, mouseX, mouseY, partialTick);
         renderTooltip(graphics, mouseX, mouseY); selection.render(graphics, mouseX, mouseY);
         String districtName = menu.info().getString("DistrictName");
         if (!selection.isOpen() && tab == Tab.SETTINGS && !districtName.isEmpty() && mouseX >= leftPos + 10 && mouseX < leftPos + 328

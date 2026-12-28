@@ -71,7 +71,7 @@ public abstract class PhotoSettingsScreen<T extends AbstractContainerMenu> exten
                 0, image.height(), image.width(), -image.height(), image.width(), image.height());
     }
     @Override public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        renderBackground(graphics, mouseX, mouseY, partialTick); super.render(graphics, mouseX, mouseY, partialTick);
+        super.render(graphics, mouseX, mouseY, partialTick);
         if (!colors.isOpen()) renderTooltip(graphics, mouseX, mouseY);
         colors.render(graphics, mouseX, mouseY);
     }

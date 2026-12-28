@@ -50,13 +50,13 @@
           "type": "minecraft:item",
           "functions": [
             {
-              "enchantment": "minecraft:fortune",
-              "formula": "minecraft:binomial_with_bonus_count",
-              "function": "minecraft:apply_bonus",
-              "parameters": {
-                "extra": 3,
-                "probability": 0.5714286
-              }
+              "add": true,
+              "count": {
+                "type": "minecraft:binomial",
+                "n": 1.0,
+                "p": 0.25
+              },
+              "function": "minecraft:set_count"
             }
           ],
           "name": "createapparel:flax_seeds"

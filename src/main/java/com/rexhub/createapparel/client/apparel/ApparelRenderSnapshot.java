@@ -2,6 +2,7 @@ package com.rexhub.createapparel.client.apparel;
 
 import com.rexhub.createapparel.client.garment.GarmentRenderSource;
 import com.rexhub.createapparel.apparel.ApparelBodyMode;
+import com.rexhub.createapparel.apparel.ArmorVisibilitySlot;
 import com.rexhub.createapparel.apparel.ArmProfile;
 import com.rexhub.createapparel.apparel.ChestProfile;
 import com.rexhub.createapparel.apparel.SkinTone;
@@ -15,6 +16,7 @@ import com.rexhub.createapparel.garment.GarmentSlot;
 import com.rexhub.createapparel.garment.GarmentWearContext;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.HumanoidArm;
 
 import java.util.List;
@@ -30,12 +32,13 @@ public final class ApparelRenderSnapshot implements GarmentRenderSource {
     private final ChestProfile chestProfile;
     private final SkinTone skinTone;
     private final boolean bodyMode;
-    private final boolean armorHidden;
+    private final boolean wearingGarments;
+    private int armorVisibility;
     private final ResolvedApparelState resolved = new ResolvedApparelState(this::resolve);
     private final FirstPersonApparelState firstPerson = new FirstPersonApparelState(this::garment, this::resolveBody);
 
     ApparelRenderSnapshot(int playerId, long revision, List<ItemStack> contents,
-                          Map<GarmentSlot, EquippedStyleState> styles, boolean forceSkin, boolean forceHideArmor,
+                          Map<GarmentSlot, EquippedStyleState> styles, boolean forceSkin, int armorVisibility,
                           ArmProfile armProfile, ChestProfile chestProfile, SkinTone skinTone) {
         this.playerId = playerId;
         this.revision = revision;
@@ -44,9 +47,9 @@ public final class ApparelRenderSnapshot implements GarmentRenderSource {
         this.armProfile = armProfile;
         this.chestProfile = chestProfile;
         this.skinTone = skinTone;
-        boolean active = ApparelBodyMode.isActive(this.contents);
-        bodyMode = forceSkin || active;
-        armorHidden = forceHideArmor || active;
+        bodyMode = forceSkin || ApparelBodyMode.isActive(this.contents);
+        wearingGarments = this.contents.stream().anyMatch(stack -> !stack.isEmpty());
+        this.armorVisibility = armorVisibility;
     }
 
     public Optional<ResolvedGarment> garment(GarmentSlot slot) {
@@ -82,5 +85,16 @@ public final class ApparelRenderSnapshot implements GarmentRenderSource {
     public ChestProfile chestProfile() { return chestProfile; }
     public SkinTone skinTone() { return skinTone; }
     public boolean bodyMode() { return bodyMode; }
-    public boolean armorHidden() { return armorHidden; }
+
+    public boolean wearingGarments() {
+        return wearingGarments;
+    }
+
+    public boolean armorHidden(EquipmentSlot slot) {
+        return wearingGarments && ArmorVisibilitySlot.hidden(armorVisibility, slot);
+    }
+
+    public void predictArmorVisibility(ArmorVisibilitySlot slot, boolean visible) {
+        armorVisibility = slot.set(armorVisibility, visible);
+    }
 }

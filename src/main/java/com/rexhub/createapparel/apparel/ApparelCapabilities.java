@@ -15,7 +15,13 @@ public final class ApparelCapabilities {
             DeferredRegister.create(NeoForgeRegistries.Keys.ATTACHMENT_TYPES, CreateApparel.MOD_ID);
     public static final DeferredHolder<AttachmentType<?>, AttachmentType<ApparelInventory>> PLAYER_APPAREL =
             ATTACHMENTS.register("apparel_inventory", () -> AttachmentType.serializable(
-                    holder -> ApparelInventoryProvider.create((Player) holder)).copyOnDeath().build());
+                    holder -> ApparelInventoryProvider.create((Player) holder))
+                    .copyOnDeath()
+                    .copyHandler((source, holder, registries) -> {
+                        var copy = ApparelInventoryProvider.create((Player) holder);
+                        copy.copyFrom(source);
+                        return copy;
+                    }).build());
 
     private ApparelCapabilities() { }
 

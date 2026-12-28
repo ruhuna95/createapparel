@@ -35,4 +35,9 @@ public final class ClothingRackItem extends BlockItem {
     private static final class RackPlacementContext extends BlockPlaceContext {
         private RackPlacementContext(BlockPlaceContext context) { super(context); }
     }
+
+    @Override
+    public boolean isFoil(net.minecraft.world.item.ItemStack stack) {
+        return com.rexhub.createapparel.commerce.SalesDisplay.registered(stack) || super.isFoil(stack);
+    }
 }

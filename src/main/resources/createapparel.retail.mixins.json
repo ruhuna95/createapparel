@@ -3,6 +3,23 @@
   "minVersion": "0.8.5",
   "package": "com.rexhub.createapparel.fashion.mixin",
   "compatibilityLevel": "JAVA_21",
-  "mixins": ["RetailBlockEntityMixin", "RetailLevelMixin", "RetailItemHandlerMixin", "RetailCarriedSlotMixin"],
-  "injectors": { "defaultRequire": 1 }
+  "mixins": [
+    "RetailBlockEntityMixin",
+    "RetailCarriedSlotMixin",
+    "RegisterDisplayMixin",
+    "ShoppingListMixin",
+    "ShoppingListItemMixin",
+    "CheckoutMixin",
+    "BagOutputMixin",
+    "PackageOrderMixin",
+    "RepackageMixin",
+    "MixedTableClothMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  },
+  "client": [
+    "StockScreenMixin",
+    "BagTrayMixin"
+  ]
 }

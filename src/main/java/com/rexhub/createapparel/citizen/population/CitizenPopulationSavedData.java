@@ -12,6 +12,10 @@ import java.util.*;
 
 public final class CitizenPopulationSavedData extends SavedData {
     public static final String NAME = "createapparel_citizen_population";
+    private final Map<UUID, com.rexhub.createapparel.commerce.DistrictEconomy> economies = new HashMap<>();
+    public com.rexhub.createapparel.commerce.DistrictEconomy economy(UUID district) {
+        return economies.computeIfAbsent(district, id -> new com.rexhub.createapparel.commerce.DistrictEconomy(this::setDirty));
+    }
     private final Map<UUID, CitizenGauge> gauges = new LinkedHashMap<>();
     private final Map<UUID, UUID> movingGauges = new HashMap<>();
     private final Map<UUID, MovingOwner> movingOwners = new HashMap<>();
@@ -286,6 +290,7 @@ public final class CitizenPopulationSavedData extends SavedData {
         overlapCache.clear(); linkedDistrictCache.clear();
         if (gauge.districtId() != null) {
             districts.remove(gauge.districtId());
+            economies.remove(gauge.districtId());
             for (var citizen : Set.copyOf(residents(gauge.districtId()))) {
                 var state = citizens.get(citizen); register(citizen, state.district(null, state.transferCooldownUntil()));
             }
@@ -346,6 +351,9 @@ public final class CitizenPopulationSavedData extends SavedData {
             if (walkers.contains(id)) entry.putBoolean("Walking", true);
             entries.add(entry);
         });
+        var sales = new CompoundTag();
+        economies.forEach((id, economy) -> sales.put(id.toString(), economy.save()));
+        tag.put("DistrictEconomies", sales);
         tag.put("Citizens", entries); return tag;
     }
     public static CitizenPopulationSavedData load(CompoundTag tag) {
@@ -382,6 +390,9 @@ public final class CitizenPopulationSavedData extends SavedData {
             var entry = (CompoundTag) raw; var owner = entry.hasUUID("Entity") ? data.movingOwners.get(entry.getUUID("Entity")) : null;
             if (owner != null && entry.contains("Chunk", Tag.TAG_LONG)) owner.chunk = entry.getLong("Chunk");
         }
+        var sales = tag.getCompound("DistrictEconomies");
+        for (var id : data.districts.keySet())
+            if (sales.contains(id.toString())) data.economy(id).load(sales.getCompound(id.toString()));
         long missingGauges = data.unresolvedGaugeReferences(), missingDistricts = data.unresolvedDistricts();
         if (missingGauges > 0 || missingDistricts > 0) com.mojang.logging.LogUtils.getLogger().warn(
                 "Preserving unresolved Citizen population references for recovery: {} Gauge endpoints, {} District memberships", missingGauges, missingDistricts);

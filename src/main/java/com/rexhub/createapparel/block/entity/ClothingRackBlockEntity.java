@@ -25,7 +25,7 @@ public final class ClothingRackBlockEntity extends BlockEntity {
 
         @Override
         public boolean isItemValid(int slot, ItemStack stack) {
-            return !isRemoved() && level != null && !level.isClientSide && isSlotUsable(slot)
+            return !display.active() && !isRemoved() && level != null && !level.isClientSide && isSlotUsable(slot)
                     && HangerGarments.accepts(stack, ((ClothingRackBlock) getBlockState().getBlock()).hangerType());
         }
 
@@ -40,12 +40,15 @@ public final class ClothingRackBlockEntity extends BlockEntity {
         protected void onContentsChanged(int slot) { sync(); }
     };
 
+    private final com.rexhub.createapparel.commerce.SalesDisplay display = new com.rexhub.createapparel.commerce.SalesDisplay();
+    public com.rexhub.createapparel.commerce.SalesDisplay display() { return display; }
+
     public ClothingRackBlockEntity(BlockPos pos, BlockState state) {
         super(ModBlockEntities.CLOTHING_RACK.get(), pos, state);
     }
 
     public IItemHandler inventory() { return inventory; }
-    public ItemStack garment(int slot) { return inventory.getStackInSlot(slot).copy(); }
+    public ItemStack garment(int slot) { return display.active() ? display.sample(level.registryAccess()) : inventory.getStackInSlot(slot).copy(); }
 
     public boolean isSlotUsable(int slot) {
         BlockState state = getBlockState();
@@ -108,7 +111,7 @@ public final class ClothingRackBlockEntity extends BlockEntity {
         for (int slot = 0; slot < 4; slot++) dropSlot(slot);
     }
 
-    private void sync() {
+    public void sync() {
         setChanged();
         if (level != null && !level.isClientSide)
             level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), Block.UPDATE_CLIENTS);
@@ -124,11 +127,13 @@ public final class ClothingRackBlockEntity extends BlockEntity {
     protected void saveAdditional(CompoundTag tag, net.minecraft.core.HolderLookup.Provider registries) {
         super.saveAdditional(tag, registries);
         tag.put("Garments", inventory.serializeNBT(registries));
+        display.write(tag);
     }
 
     @Override
     protected void loadAdditional(CompoundTag tag, net.minecraft.core.HolderLookup.Provider registries) {
         super.loadAdditional(tag, registries);
+        display.read(tag);
         CompoundTag garments = tag.getCompound("Garments").copy();
         garments.putInt("Size", 4);
         inventory.deserializeNBT(registries, com.rexhub.createapparel.item.ItemData.upgradeInventory(registries, garments));

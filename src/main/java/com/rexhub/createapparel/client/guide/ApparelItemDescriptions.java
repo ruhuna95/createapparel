@@ -1,8 +1,10 @@
 package com.rexhub.createapparel.client.guide;
 
+import com.rexhub.createapparel.commerce.SalesDisplay;
 import com.rexhub.createapparel.guide.ItemGuide;
 import com.rexhub.createapparel.init.ModRegistries;
 import net.minecraft.core.BlockPos;
+import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import com.simibubi.create.foundation.item.ItemDescription;
@@ -34,7 +36,16 @@ public final class ApparelItemDescriptions {
                 case ADVERTISEMENT -> item.getDescriptionId() + ".tooltip.summary";
                 default -> guide.translationBase() + ".tooltip.summary";
             };
+            SaleGuide sale = switch (guide) {
+                case RACK, CLIP_RACK -> SaleGuide.RACK;
+                case MANNEQUIN -> SaleGuide.MANNEQUIN;
+                default -> null;
+            };
             TooltipModifier.REGISTRY.register(item, event -> {
+                if (sale != null && SalesDisplay.registered(event.getItemStack())) {
+                    sale.apply(event.getToolTip());
+                    return;
+                }
                 if (guide.hasDetails()) details.modify(event);
                 if (guide == ItemGuide.GAUGE && Screen.hasShiftDown()) appendGaugeState(event.getToolTip(), event.getItemStack());
                 if ((!guide.hasDetails() || !Screen.hasShiftDown()) && !guide.hasExistingSummary()) {
@@ -44,6 +55,29 @@ public final class ApparelItemDescriptions {
                 }
                 if (guide.hasExistingSummary()) updateExistingSummary(event.getToolTip(), Screen.hasShiftDown());
             });
+        }
+    }
+
+    private enum SaleGuide {
+        RACK("guide.createapparel.sale_rack.tooltip"),
+        MANNEQUIN("guide.createapparel.sale_mannequin.tooltip");
+
+        private final String key;
+        private Language language;
+        private ItemDescription details;
+        private List<Component> summary = List.of();
+
+        SaleGuide(String key) { this.key = key; }
+
+        void apply(List<Component> tooltip) {
+            if (language != Language.getInstance()) {
+                language = Language.getInstance();
+                details = ItemDescription.create(key, FontHelper.Palette.STANDARD_CREATE);
+                summary = TooltipHelper.cutStringTextComponent(I18n.get(key + ".summary"), FontHelper.Palette.STANDARD_CREATE);
+            }
+            updateExistingSummary(tooltip, true);
+            if (details != null) tooltip.addAll(1, details.getCurrentLines());
+            if (details == null || !Screen.hasShiftDown()) tooltip.addAll(1, summary);
         }
     }
 

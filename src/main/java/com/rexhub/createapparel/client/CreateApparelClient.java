@@ -1,5 +1,6 @@
 package com.rexhub.createapparel.client;
 
+import com.rexhub.createapparel.commerce.ShoppingBags;
 import com.rexhub.createapparel.client.model.MannequinModel;
 import com.rexhub.createapparel.client.renderer.MannequinRenderer;
 import com.rexhub.createapparel.menu.MannequinMenu;
@@ -91,6 +92,10 @@ public final class CreateApparelClient {
                     com.rexhub.createapparel.init.ModFluids.MIRROR_COATING_FLUID.get(), net.minecraft.client.renderer.RenderType.translucent());
             net.minecraft.client.renderer.ItemBlockRenderTypes.setRenderLayer(
                     com.rexhub.createapparel.init.ModFluids.FLOWING_MIRROR_COATING_FLUID.get(), net.minecraft.client.renderer.RenderType.translucent());
+            new dev.engine_room.flywheel.lib.visualization.SimpleBlockEntityVisualizer.Builder<>(ShoppingBags.NORMAL.get())
+                    .factory(com.simibubi.create.content.logistics.packager.PackagerVisual::new).skipVanillaRender(be -> false).apply();
+            new dev.engine_room.flywheel.lib.visualization.SimpleBlockEntityVisualizer.Builder<>(ShoppingBags.REPACK.get())
+                    .factory(com.simibubi.create.content.logistics.packager.PackagerVisual::new).skipVanillaRender(be -> false).apply();
             com.rexhub.createapparel.client.guide.ApparelItemDescriptions.register();
             net.createmod.ponder.foundation.PonderIndex.addPlugin(
                     new com.rexhub.createapparel.client.ponder.ApparelPonderPlugin());
@@ -114,7 +119,23 @@ public final class CreateApparelClient {
     }
 
     @SubscribeEvent
+    public static void bakeRackModels(ModelEvent.ModifyBakingResult event) {
+        com.rexhub.createapparel.client.renderer.RackBlockModel.bake(event.getModels());
+    }
+
+    @SubscribeEvent
     public static void registerAdditionalModels(ModelEvent.RegisterAdditional event) {
+        for (var entry : ShoppingBags.ITEMS) {
+            var id = entry.getId();
+            var bag = (ShoppingBags.Bag) entry.get();
+            var model = id.withPrefix("item/");
+            event.register(net.minecraft.client.resources.model.ModelResourceLocation.standalone(model));
+            com.simibubi.create.AllPartialModels.PACKAGES.put(id, dev.engine_room.flywheel.lib.model.baked.PartialModel.of(model));
+            var rigging = ResourceLocation.fromNamespaceAndPath(CreateApparel.MOD_ID,
+                    "item/shopping_bag/rigging_" + bag.style.width() + "x" + bag.style.height());
+            event.register(net.minecraft.client.resources.model.ModelResourceLocation.standalone(rigging));
+            com.simibubi.create.AllPartialModels.PACKAGE_RIGGING.put(id, dev.engine_room.flywheel.lib.model.baked.PartialModel.of(rigging));
+        }
         event.register(net.minecraft.client.resources.model.ModelResourceLocation.standalone(ModPartialModels.CITIZEN_GAUGE_PANEL.modelLocation()));
         event.register(net.minecraft.client.resources.model.ModelResourceLocation.standalone(com.rexhub.createapparel.client.renderer.HangerDisplay.MODEL));
         event.register(net.minecraft.client.resources.model.ModelResourceLocation.standalone(com.rexhub.createapparel.client.renderer.HangerDisplay.CLIP_MODEL));
@@ -146,6 +167,8 @@ public final class CreateApparelClient {
 
     @SubscribeEvent
     public static void registerEntityRenderers(EntityRenderersEvent.RegisterRenderers event) {
+        event.registerBlockEntityRenderer(ShoppingBags.NORMAL.get(), com.simibubi.create.content.logistics.packager.PackagerRenderer::new);
+        event.registerBlockEntityRenderer(ShoppingBags.REPACK.get(), com.simibubi.create.content.logistics.packager.PackagerRenderer::new);
         event.registerBlockEntityRenderer(com.rexhub.createapparel.advertisement.AdvertisementRegistries.PANEL_ENTITY.get(), com.rexhub.createapparel.client.advertisement.AdvertisementPanelRenderer::new);
         event.registerBlockEntityRenderer(ModBlockEntities.CITIZEN_GAUGE.get(), com.rexhub.createapparel.client.renderer.CitizenGaugeRenderer::new);
         event.registerEntityRenderer(ModEntities.CITIZEN.get(), com.rexhub.createapparel.client.renderer.CitizenRenderer::new);

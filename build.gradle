@@ -49,6 +49,7 @@ dependencies {
 
     compileOnly "io.github.NHblock714:destroy:${destroy_version}"
     compileOnly "maven.modrinth:petrolpark:${petrolpark_version_id}"
+    compileOnly "maven.modrinth:player-animation-library:${pal_version_id}"
     compileOnly "maven.modrinth:sable:${sable_version_id}"
     if (providers.gradleProperty('destroyEnabled').getOrElse('false').toBoolean()) {
         localRuntime "io.github.NHblock714:destroy:${destroy_version}"

@@ -33,6 +33,10 @@ public final class ClientApparelEvents {
                 && net.minecraft.client.Minecraft.getInstance().getEntityRenderDispatcher().getRenderer(citizen)
                 instanceof com.rexhub.createapparel.client.renderer.CitizenRenderer renderer) {
             renderer.forget(citizen);
+        } else if (event.getLevel().isClientSide && event.getEntity() instanceof com.rexhub.createapparel.entity.Mannequin mannequin
+                && net.minecraft.client.Minecraft.getInstance().getEntityRenderDispatcher().getRenderer(mannequin)
+                instanceof com.rexhub.createapparel.client.renderer.MannequinRenderer renderer) {
+            renderer.forget(mannequin);
         }
     }
 
