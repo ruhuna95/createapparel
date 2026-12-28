@@ -34,6 +34,49 @@ class DualEnvelopeDeformerTest {
     }
 
     @Test
+    void hipTranslationIsNotExtrapolatedAsLegRotation() throws Exception {
+        var wearer = player();
+        wearer.body.yRot = .75F;
+        for (var leg : List.of(wearer.leftLeg, wearer.rightLeg)) {
+            leg.z = leg.x > 0 ? -2.75F : 2;
+        }
+        for (String name : List.of("a_line_skirt/torso", "a_line_dress/knee/torso", "coat/trench/torso")) {
+            var model = part(name);
+            var deformed = pose(model, wearer);
+            var g = deformed.geometry();
+            var point = new Vector3f();
+            for (int side = 0; side < 2; side++) {
+                for (int edge : new int[]{0, 2}) {
+                    deformed.shift(g.boundary(side, 1, true), g.bottom(), g.boundary(edge, 1, false), point);
+                    assertTrue(point.y < g.bottom() + (g.top() - g.bottom()) * .25F, name + " lifted " + point);
+                }
+            }
+        }
+    }
+
+    @Test
+    void collapsedPartAndOpposingLegsProduceFinitePositionsAndNormals() throws Exception {
+        var wearer = player();
+        var model = part("a_line_skirt/torso");
+        wearer.crouching = true;
+        for (float scale : new float[]{0, 1}) {
+            wearer.body.xScale = wearer.leftLeg.yScale = scale;
+            wearer.leftLeg.xRot = -1.5707964F;
+            wearer.rightLeg.xRot = 1.5707964F;
+            var renderPose = new HumanoidRenderPose(wearer);
+            assertTrue(renderPose.local(wearer.body).normal().isFinite());
+            var motion = model.legEnvelope().orElseThrow();
+            var pose = new DualEnvelopeDeformer.Pose(motion.geometry(), renderPose.legs(), motion.clearance(), true);
+            var points = new float[pose.mesh().positionCount() * 3];
+            var normals = new float[pose.mesh().quadCount() * 4];
+            pose.positions(points, new Vector3f());
+            pose.mesh().normals(points, normals);
+            for (float value : points) assertTrue(Float.isFinite(value));
+            for (float value : normals) assertTrue(Float.isFinite(value));
+        }
+    }
+
+    @Test
     void restingGeometryIsUnchangedAndLegsAreIndependent() throws Exception {
         var part = part("a_line_skirt/torso");
         var player = player();

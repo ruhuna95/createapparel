@@ -36,8 +36,9 @@ public final class LegacyDataMigrationGameTests {
                 Optional.of(FabricColor.RED), Optional.of(FabricColor.YELLOW)).write(shirt);
         expected.setStackInSlot(GarmentSlot.TOP.ordinal(), shirt);
         helper.assertTrue(expected.setStyle(GarmentSlot.TOP, "sleeves", "rolled"), "Saved legacy style is valid");
-        expected.setForceHideArmor(true);
         var legacy = expected.serializeNBT(registries);
+        legacy.remove("ArmorVisibility");
+        legacy.putBoolean("ForceHideArmor", true);
         var item = new CompoundTag();
         item.putString("id", ModItems.SHIRT_LONGSLEEVES.getId().toString());
         item.putByte("Count", (byte) 1);
@@ -55,16 +56,16 @@ public final class LegacyDataMigrationGameTests {
         player.load(saved);
         var actual = player.getData(ApparelCapabilities.PLAYER_APPAREL);
         helper.assertTrue(ItemStack.matches(actual.getStack(GarmentSlot.TOP), shirt)
-                && actual.copyStyles().equals(expected.copyStyles()) && actual.forceHideArmor(),
+                && actual.copyStyles().equals(expected.copyStyles()) && actual.armorVisibility() == 0,
                 "Old Count/tag stack, colors, styles and body flags survive ForgeCaps import");
-        actual.setForceHideArmor(false);
+        actual.setArmorVisibility(com.rexhub.createapparel.apparel.ArmorVisibilitySlot.HELMET, true);
         var nativeSaved = player.saveWithoutId(new CompoundTag());
         helper.assertTrue(nativeSaved.getCompound("neoforge:attachments").contains(APPAREL), "Native attachment is persisted");
         nativeSaved.put("ForgeCaps", forgeCaps);
         var restored = helper.makeMockPlayer(GameType.SURVIVAL);
         restored.load(nativeSaved);
         var nativeInventory = restored.getData(ApparelCapabilities.PLAYER_APPAREL);
-        helper.assertTrue(!nativeInventory.forceHideArmor() && ItemStack.matches(nativeInventory.getStack(GarmentSlot.TOP), shirt)
+        helper.assertTrue(nativeInventory.armorVisibility() == actual.armorVisibility() && ItemStack.matches(nativeInventory.getStack(GarmentSlot.TOP), shirt)
                 && nativeInventory.copyStyles().equals(expected.copyStyles()), "Native save wins over a stale legacy capability without duplication");
         helper.succeed();
     }

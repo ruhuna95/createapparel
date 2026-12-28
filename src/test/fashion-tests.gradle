@@ -1,6 +1,6 @@
 sourceSets {
     fashionTest {
-        java.setSrcDirs(['src/test/fashion/java'])
+        java.setSrcDirs(['src/test/screen/java', 'src/test/fashion/java', 'src/test/chunks/java'])
         resources.setSrcDirs(['src/test/fashion/resources'])
         compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
         runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
@@ -11,10 +11,21 @@ if (providers.gradleProperty('fashionLint').getOrElse('false').toBoolean()) {
     tasks.named('compileJava', JavaCompile) { options.compilerArgs.add('-Xlint:deprecation') }
 }
 
+def fashionProfile = providers.gradleProperty('fashionProfile').getOrElse('client')
+if (!(fashionProfile ==~ /[A-Za-z0-9_-]+/)) throw new GradleException('Invalid fashionProfile')
+def fashionDirectory = file("run/fashion-tests/${fashionProfile}")
+
 neoForge.runs {
     fashionTestClient {
         client()
-        gameDirectory = file('run/fashion-tests/client')
+        gameDirectory = fashionDirectory
+        if (providers.gradleProperty('profileScreens').getOrElse('false').toBoolean()) {
+            systemProperty 'apparel.screenFolder', fashionProfile
+            file("build/${fashionProfile}").mkdirs()
+        }
+        systemProperty 'apparel.chunkChecks', providers.gradleProperty('chunkChecks').getOrElse('false')
+        systemProperty 'apparel.photoSkin', providers.gradleProperty('photoSkin').getOrElse('')
+        systemProperty 'apparel.photoBatch', providers.gradleProperty('photoBatch').getOrElse('')
         systemProperty 'forge.logging.console.level', 'info'
         systemProperty 'apparel.fashionTest.client', 'true'
         systemProperty 'apparel.fashionTest.projectDir', projectDir.absolutePath
@@ -25,7 +36,7 @@ neoForge.runs {
 
 tasks.matching { it.name == 'runFashionTestClient' }.configureEach {
     doLast {
-        def log = file('run/fashion-tests/client/logs/latest.log')
+        def log = new File(fashionDirectory, 'logs/latest.log')
         if (!log.exists() || !log.getText('UTF-8').contains('FASHION_CLIENT_QA_SUCCESS')) {
             throw new GradleException('Fashion client checks did not report success; inspect run/fashion-tests/client/logs/latest.log')
         }

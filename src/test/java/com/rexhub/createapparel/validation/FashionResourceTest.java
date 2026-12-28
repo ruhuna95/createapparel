@@ -14,10 +14,10 @@ class FashionResourceTest {
 
     @Test
     void authoredFashionModelsAndStatesHaveNoGeneratedCopies() {
-        for (String name : List.of("advertising_photo", "camera", "poster", "cash_register", "signage_broadcaster")) {
+        for (String name : List.of("advertising_photo", "camera", "poster", "signage_broadcaster")) {
             assertHandwritten("models/item/" + name + ".json");
         }
-        for (String name : List.of("poster", "cash_register", "signage_broadcaster")) {
+        for (String name : List.of("poster", "signage_broadcaster")) {
             assertHandwritten("models/block/" + name + ".json");
             assertHandwritten("blockstates/" + name + ".json");
         }

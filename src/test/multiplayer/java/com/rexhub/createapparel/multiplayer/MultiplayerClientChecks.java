@@ -11,6 +11,12 @@ import com.rexhub.createapparel.menu.WardrobeMenu;
 import com.rexhub.createapparel.network.ModNetwork;
 import com.rexhub.createapparel.network.WardrobeActionPacket;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
+import net.minecraft.client.gui.screens.inventory.InventoryScreen;
+import net.minecraft.world.entity.player.Inventory;
+import net.neoforged.neoforge.client.ClientHooks;
+import com.rexhub.createapparel.apparel.ArmorVisibilitySlot;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.world.item.ItemStack;
@@ -84,10 +90,44 @@ public final class MultiplayerClientChecks {
             }
             try {
                 verify(mc, plan);
+                if (stage == 10 || stage == 20) com.rexhub.createapparel.client.mirror.ChunkViewChecks.verify(mc);
             } catch (AssertionError pending) {
                 waiting = "stage=" + stage + " " + pending.getMessage();
                 if (ticks % 200 == 0) LogUtils.getLogger().info("MULTIPLAYER_CLIENT_WAIT role={} {}", role, waiting);
                 return;
+            }
+            if (stage == 1 && actionStage != stage) {
+                if (!clickArmorButton(mc, role)) return;
+                actionStage = stage;
+            }
+            if (stage == 11 || (stage == 12 || stage == 13) && role.equals("A")) {
+                if (actionStage != stage) {
+                    mc.getToasts().clear();
+                    actionStage = stage;
+                    return;
+                }
+                if (stage == 11 && Boolean.getBoolean("apparel.multiplayer.animations"))
+                    MultiplayerAnimationChecks.run(mc, role);
+                String label = stage == 11 ? "armor" : stage == 12 ? "inventory-only" : "glasses";
+                try (var screenshot = net.minecraft.client.Screenshot.takeScreenshot(mc.getMainRenderTarget())) {
+                    screenshot.writeToFile(MultiplayerProbe.ROOT.resolve(role + "-" + label + ".png"));
+                }
+                if (stage == 12) {
+                    var screen = (InventoryScreen) mc.screen;
+                    var slot = screen.getMenu().getSlot(6);
+                    MultiplayerProbe.require(!ClientHooks.onScreenMouseClickedPre(screen,
+                            screen.getGuiLeft() + slot.x + 13, screen.getGuiTop() + slot.y + 1, 0), "No hidden hitbox");
+                }
+                if (stage == 13 || role.equals("B")) mc.setScreen(null);
+            }
+            if(stage>=41 && stage<=43) {
+                if(role.equals("A") && stage<43) {
+                    if(!MultiplayerProbe.marked("B-stage-"+stage)
+                            || !(mc.player.containerMenu instanceof com.rexhub.createapparel.menu.MannequinMenu menu)) return;
+                    ModNetwork.updateMannequin(com.rexhub.createapparel.network.MannequinActionPacket.style(
+                            menu.containerId,GarmentSlot.TOP,"sleeves",stage==41?"rolled":"normal"));
+                }
+                if(role.equals("B") && !SleeveImages.check(mc,plan.getCompound("Fixture").getUUID("Mannequin"),stage)) return;
             }
             MultiplayerProbe.mark(role + "-stage-" + stage, plan.getString("Name"));
             if (stage == 4) beforeDeath = mc.player;
@@ -101,10 +141,47 @@ public final class MultiplayerClientChecks {
         }
     }
 
+    private static boolean clickArmorButton(Minecraft mc, String role) {
+        var player = java.util.Objects.requireNonNull(mc.player);
+        if (!(mc.screen instanceof InventoryScreen || mc.screen instanceof CreativeModeInventoryScreen)) {
+            mc.setScreen(new InventoryScreen(player));
+            return false;
+        }
+        var screen = (AbstractContainerScreen<?>) mc.screen;
+        if (screen instanceof CreativeModeInventoryScreen creative && !creative.isInventoryOpen()) {
+            int x = creative.getGuiLeft() + creative.getXSize() - 12;
+            int y = creative.getGuiTop() + creative.getYSize() + 12;
+            creative.mouseClicked(x, y, 0);
+            creative.mouseReleased(x, y, 0);
+            MultiplayerProbe.require(creative.isInventoryOpen(), "Creative equipment tab");
+            return false;
+        }
+        var part = role.equals("A") ? ArmorVisibilitySlot.CHESTPLATE : ArmorVisibilitySlot.BOOTS;
+        var slot = screen.getMenu().slots.stream().filter(s -> s.container == player.getInventory()
+                && s.getSlotIndex() == part.equipmentSlot().getIndex(Inventory.INVENTORY_SIZE)).findFirst().orElseThrow();
+        int x = screen.getGuiLeft() + slot.x + 13;
+        int y = screen.getGuiTop() + slot.y + 1;
+        var stack = slot.getItem().copy();
+        com.rexhub.createapparel.client.apparel.ArmorSnapshotChecks.verify();
+        var enabled = com.rexhub.createapparel.config.ModConfigs.CLIENT.armorVisibilityToggle;
+        enabled.set(false);
+        try {
+            MultiplayerProbe.require(!ClientHooks.onScreenMouseClickedPre(screen, x, y, 0), "Disabled button");
+        } finally {
+            enabled.set(true);
+        }
+        MultiplayerProbe.require(!ClientHooks.onScreenMouseClickedPre(screen, x - 10, y, 0), "Slot outside button");
+        MultiplayerProbe.require(ClientHooks.onScreenMouseClickedPre(screen, x, y, 0), "Armor button press");
+        MultiplayerProbe.require(ClientHooks.onScreenMouseReleasedPre(screen, x, y, 0), "Armor button release");
+        MultiplayerProbe.require(!ClientApparelInventories.snapshot(player).armorHidden(part.equipmentSlot())
+                && ItemStack.matches(stack, slot.getItem()), "Immediate update without moving armor");
+        return true;
+    }
+
     private static void verify(Minecraft mc, CompoundTag plan) {
         var level = java.util.Objects.requireNonNull(mc.level);
         var local = java.util.Objects.requireNonNull(mc.player);
-        if (plan.getInt("Stage") == 5 && "A".equals(System.getProperty("apparel.multiplayer.role"))) {
+        if (plan.getInt("Stage") == 5) {
             MultiplayerProbe.require(beforeDeath != null && local != beforeDeath, "Waiting for a new player object after death");
         }
         var players = plan.getList("Players", CompoundTag.TAG_COMPOUND);
@@ -118,7 +195,22 @@ public final class MultiplayerClientChecks {
             }
             var player = level.getPlayerByUUID(expected.getUUID("Id"));
             MultiplayerProbe.require(player != null && !player.isDeadOrDying(), "Player is not tracked or alive");
-            MultiplayerProbe.require(ItemStack.matches(ClientApparelInventories.getStack(player, GarmentSlot.TOP), com.rexhub.createapparel.item.ItemData.load(mc.level.registryAccess(), expected.getCompound("Top"))), "Apparel item mismatch");
+            var top = ItemStack.parseOptional(mc.level.registryAccess(), expected.getCompound("Top"));
+            if (plan.getInt("Stage") != 1) {
+                var snapshot = ClientApparelInventories.snapshot(player);
+                MultiplayerProbe.require(snapshot.armProfile().name().equals(expected.getString("Arms"))
+                        && snapshot.chestProfile().name().equals(expected.getString("Chest"))
+                        && snapshot.skinTone().name().equals(expected.getString("Tone")), "Body profile mismatch " + player.getName().getString());
+                boolean inventoryOnly = plan.getInt("Stage") == 12 && top.isEmpty();
+                boolean glassesOnly = plan.getInt("Stage") == 13 && top.isEmpty();
+                MultiplayerProbe.require(snapshot.wearingGarments() != inventoryOnly && snapshot.bodyMode() != glassesOnly,
+                        "Check forceSkin and glasses independently");
+                for (var part : ArmorVisibilitySlot.values()) {
+                    MultiplayerProbe.require(snapshot.armorHidden(part.equipmentSlot()) == (!inventoryOnly && !part.visible(expected.getInt("Armor"))),
+                            "Armor sync mismatch " + part);
+                }
+            }
+            MultiplayerProbe.require(ItemStack.matches(ClientApparelInventories.getStack(player, GarmentSlot.TOP), top), "Apparel item mismatch");
             MultiplayerProbe.require(expected.getString("Sleeves").equals(ClientApparelInventories.styleState(player, GarmentSlot.TOP).styles().getOrDefault("sleeves", "")), "Apparel style mismatch");
         }
         if (!plan.getBoolean("Fixtures")) {

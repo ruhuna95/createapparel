@@ -20,6 +20,41 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class SkirtPoseRegressionTest {
     @Test
+    void sharedForwardMotionMovesTheRearHemWithoutRidingFlagsAndClearsOnDismount() throws Exception {
+        var garments = new java.util.ArrayList<>(models());
+        garments.addAll(List.of("a_line_dress/knee/torso", "coat/chesterfield/torso", "coat/trench/torso"));
+        for (String name : garments) {
+            var model = DualEnvelopeDeformerTest.part(name);
+            var player = DualEnvelopeDeformerTest.player();
+            var rest = DualEnvelopeDeformerTest.pose(model, player);
+            var point = rearHem(model, 0);
+            var before = new Vector3f();
+            rest.shift(point, before);
+            for (boolean riding : new boolean[]{false, true}) {
+                player.riding = riding;
+                player.leftLeg.setRotation(-1.4137167F, -.31415927F, -.07853982F);
+                player.rightLeg.setRotation(-1.4137167F, .31415927F, .07853982F);
+                var seated = DualEnvelopeDeformerTest.pose(model, player);
+                var moved = new Vector3f();
+                seated.shift(point, moved);
+                assertTrue(moved.z < before.z - .1F, name + " rear remained at rest: " + moved);
+                assertTrue(moved.y >= point.y() - .00001F, name);
+                var g = seated.geometry();
+                var waist = new Vec3(g.boundary(0, 0, true), g.top(), g.boundary(2, 0, false));
+                seated.shift(waist, moved);
+                assertEquals(new Vector3f(waist.x(), waist.y(), waist.z()), moved, name);
+                player.riding = false;
+                player.leftLeg.resetPose();
+                player.rightLeg.resetPose();
+                var after = DualEnvelopeDeformerTest.pose(model, player);
+                assertSame(rest.mesh(), after.mesh());
+                after.shift(point, moved);
+                assertEquals(before, moved, name);
+            }
+        }
+    }
+
+    @Test
     void sittingSideSurfacesCoverThighsAboveTheActualHem() throws Exception {
         for (String name : models()) {
             var model = DualEnvelopeDeformerTest.part(name);

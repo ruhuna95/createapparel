@@ -42,7 +42,7 @@ public final class CitizenCommandGameTests {
     public static void commandSpawnsSpecifiedChildAndAgeSurvivesSaveAndWire(GameTestHelper helper) throws CommandSyntaxException {
         var source = source(helper);
         var dispatcher = source.getServer().getCommands().getDispatcher();
-        int result = dispatcher.execute("createapparel citizen slim flat child dark createapparel:twintails #123ABC cyan default", source);
+        int result = dispatcher.execute("createapparel citizen spawn slim flat child dark createapparel:twintails #123ABC cyan default", source);
         helper.assertTrue(result == 1 && nearby(source).size() == 1, "Command creates one Citizen");
         var child = nearby(source).get(0);
         helper.assertTrue(child.position().equals(source.getPosition()), "Spawn at command execution position");
@@ -83,7 +83,7 @@ public final class CitizenCommandGameTests {
                 "classic flat adult", "classic flat adult fair", "classic flat adult fair bob",
                 "classic flat adult fair bob brown", "classic flat adult fair bob brown blue",
                 "classic flat adult fair bob brown blue default"}) {
-            helper.assertTrue(dispatcher.execute("createapparel citizen" + (suffix.isEmpty() ? "" : " " + suffix), source) == 1,
+            helper.assertTrue(dispatcher.execute("createapparel citizen spawn" + (suffix.isEmpty() ? "" : " " + suffix), source) == 1,
                     "Optional argument prefix works: " + suffix);
             var fresh = nearby(source).stream().filter(entity -> !seen.contains(entity.getUUID())).toList();
             helper.assertTrue(fresh.size() == 1, "Exactly one spawn per command");
@@ -102,7 +102,7 @@ public final class CitizenCommandGameTests {
         var dispatcher = source.getServer().getCommands().getDispatcher();
         var seen = new HashSet<UUID>();
         for (String hair : CitizenHairStyles.BUILT_IN) {
-            dispatcher.execute("createapparel citizen classic flat adult natural " + hair + " brown blue default", source);
+            dispatcher.execute("createapparel citizen spawn classic flat adult natural " + hair + " brown blue default", source);
             var entity = nearby(source).stream().filter(candidate -> !seen.contains(candidate.getUUID())).findFirst().orElseThrow();
             helper.assertTrue(entity.citizenState().appearance().hairStyleId().getPath().equals(hair), "Hair ID " + hair);
             var saved = entity.saveWithoutId(new CompoundTag());
@@ -122,15 +122,39 @@ public final class CitizenCommandGameTests {
         var dispatcher = source.getServer().getCommands().getDispatcher();
         for (String suffix : new String[]{"invalid", "* * * * * * invalid", "* * * * * * * missing", "* * * * * * * * extra"}) {
             try {
-                dispatcher.execute("createapparel citizen " + suffix, source);
+                dispatcher.execute("createapparel citizen spawn " + suffix, source);
                 helper.fail("Invalid command was accepted: " + suffix);
             } catch (CommandSyntaxException expected) { }
         }
         try {
-            dispatcher.execute("createapparel citizen", source.withPermission(0));
+            dispatcher.execute("createapparel citizen spawn", source.withPermission(0));
             helper.fail("Non-operator may not spawn Citizens");
         } catch (CommandSyntaxException expected) { }
         helper.assertTrue(nearby(source).isEmpty(), "Failures do not leave spawned entities");
+        helper.succeed();
+    }
+
+    @GameTest(template = "apparel_state", batch = "citizen")
+    public static void economyCommandsRequireSpawnLiteralAndKeepWallet(GameTestHelper helper) throws Exception {
+        var source = source(helper);
+        var dispatcher = source.getServer().getCommands().getDispatcher();
+        for (var obsolete : java.util.List.of("createapparel citizen", "createapparel citizen classic")) {
+            try {
+                dispatcher.execute(obsolete, source);
+                helper.fail("Old spawn syntax accepted");
+            } catch (CommandSyntaxException expected) { }
+        }
+        dispatcher.execute("createapparel citizen spawn", source);
+        var entity = nearby(source).stream().findFirst().orElseThrow();
+        String prefix = "createapparel citizen " + entity.getStringUUID();
+        dispatcher.execute(prefix + " money set 12", source);
+        dispatcher.execute(prefix + " money add -5", source);
+        helper.assertTrue(entity.wallet().balance() == 7, "Commands use the shared wallet");
+        helper.assertTrue(dispatcher.execute(prefix + " shopping status", source) == 1, "Can inspect idle shopping");
+        var saved = entity.saveWithoutId(new CompoundTag());
+        var restored = ModEntities.CITIZEN.get().create(helper.getLevel());
+        restored.load(saved);
+        helper.assertTrue(restored.wallet().balance() == 7, "Money survives reload");
         helper.succeed();
     }
 }

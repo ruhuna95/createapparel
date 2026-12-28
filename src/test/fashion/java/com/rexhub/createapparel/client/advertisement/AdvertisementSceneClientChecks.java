@@ -18,6 +18,7 @@ final class AdvertisementSceneClientChecks {
     private static final BlockPos BILLBOARD = new BlockPos(3, -60, 4), SIGNAGE = new BlockPos(-1, -60, 4), BROADCASTER = new BlockPos(-4, -60, 1);
     private static int stage, ticks;
     private static volatile Throwable failure;
+    private static volatile java.util.function.Consumer<net.minecraft.server.level.ServerPlayer> afterClose;
     private AdvertisementSceneClientChecks() { }
     static void start(Minecraft mc) {
         server(mc, player -> {
@@ -38,6 +39,16 @@ final class AdvertisementSceneClientChecks {
     static boolean tick(Minecraft mc) throws java.io.IOException {
         if (failure != null) throw new AssertionError("Advertisement scene fixture failed", failure);
         if (++ticks > 700) throw new AssertionError("Advertisement scene client timed out at " + stage);
+        if (afterClose != null) {
+            server(mc, player -> {
+                if (afterClose != null && player.containerMenu == player.inventoryMenu) {
+                    var check = afterClose;
+                    afterClose = null;
+                    check.accept(player);
+                }
+            });
+            return false;
+        }
         if (stage == 0 && mc.screen instanceof AdvertisementControlScreen screen) {
             checkHidden(screen); var menu = screen.getMenu();
             if (menu.kind() != AdvertisementControlMenu.Kind.BILLBOARD || !menu.slots.isEmpty() || buttons(screen).size() != 6
@@ -46,7 +57,7 @@ final class AdvertisementSceneClientChecks {
         }
         if (stage == 1 && mc.screen instanceof AdvertisementControlScreen screen && screen.getMenu().preview(0).layout().framing() == PhotoLayout.Framing.UPPER_BODY) {
             screenshot(mc, "fashion-billboard-settings.png"); mc.player.closeContainer();
-            server(mc, player -> {
+            afterClose = player -> {
                 var panel = (AdvertisementPanelBlockEntity) player.level().getBlockEntity(BILLBOARD);
                 if (panel.localSnapshot().displayPhoto().layout().framing() != PhotoLayout.Framing.UPPER_BODY) throw new AssertionError("Closing must save billboard layout");
                 for (int index = 0; index < 9; index++) {
@@ -54,7 +65,7 @@ final class AdvertisementSceneClientChecks {
                     AdvertisementScenes.defaultSnapshot(index % 3).displayPhoto().copyIdentity().write(stack); player.getInventory().setItem(9 + index, stack);
                 }
                 AdvertisementControlMenu.open(player, BROADCASTER, InteractionHand.MAIN_HAND);
-            }); stage = 2; return false;
+            }; stage = 2; return false;
         }
         if (stage == 2 && mc.screen instanceof AdvertisementControlScreen screen && screen.getMenu().kind() == AdvertisementControlMenu.Kind.BROADCASTER) {
             checkHidden(screen); if (screen.getMenu().slots.size() != 45 || !buttons(screen).isEmpty()) throw new AssertionError("Broadcaster needs nine photo slots and inventory, without action buttons");
@@ -67,10 +78,10 @@ final class AdvertisementSceneClientChecks {
         if (stage == 3 && mc.screen instanceof AdvertisementControlScreen screen) {
             for (int index = 0; index < 9; index++) if (!screen.getMenu().getSlot(index).hasItem()) return false;
             screenshot(mc, "fashion-broadcaster-nine-scenes.png"); mc.player.closeContainer();
-            server(mc, player -> {
+            afterClose = player -> {
                 if (AdvertisementNetworkSavedData.get(player.serverLevel()).channel("qa_nine").scenes().size() != 9) throw new AssertionError("Nine scenes were not published on close");
                 AdvertisementControlMenu.open(player, SIGNAGE, InteractionHand.MAIN_HAND);
-            }); stage = 4; return false;
+            }; stage = 4; return false;
         }
         if (stage == 4 && mc.screen instanceof AdvertisementControlScreen screen && screen.getMenu().kind() == AdvertisementControlMenu.Kind.SIGNAGE) {
             checkHidden(screen); if (!screen.getMenu().slots.isEmpty() || buttons(screen).size() != 7 || screen.getMenu().scenes().size() != 3) throw new AssertionError("Unconfigured signage must preview three default scenes");
@@ -83,13 +94,13 @@ final class AdvertisementSceneClientChecks {
         }
         if (stage == 6 && mc.screen instanceof AdvertisementControlScreen screen && screen.getMenu().preview(8).layout().framing() == PhotoLayout.Framing.UPPER_BODY) {
             screenshot(mc, "fashion-signage-scene-settings.png"); mc.player.closeContainer();
-            server(mc, player -> {
+            afterClose = player -> {
                 var panel = (AdvertisementPanelBlockEntity) player.level().getBlockEntity(SIGNAGE);
                 if (!panel.channel().equals("qa_nine") || panel.sceneLayouts().size() != 1 || !panel.sceneLayouts().containsKey(8)) throw new AssertionError("Signage must save only the edited scene override");
                 if (panel.getBlockState().getLightEmission(player.level(), SIGNAGE) != 15) throw new AssertionError("Signage must emit level fifteen light");
                 if (AdvertisementNetworkSavedData.get(player.serverLevel()).channel("qa_nine").scenes().get(8).displayPhoto().layout().framing() != PhotoLayout.Framing.FULL_BODY)
                     throw new AssertionError("Panel layout changes must not rewrite published photo data");
-            }); stage = 7; return false;
+            }; stage = 7; return false;
         }
         if (stage == 7 && mc.screen == null && mc.level.getBlockEntity(SIGNAGE) instanceof AdvertisementPanelBlockEntity panel
                 && ClientAdvertisementChannels.scenes(panel).size() == 9 && mc.level.getGameTime() % AdvertisementScenes.SCENE_TICKS >= 185) {

@@ -1,6 +1,6 @@
 sourceSets {
     multiplayerTest {
-        java.setSrcDirs(['src/test/multiplayer/java'])
+        java.setSrcDirs(['src/test/multiplayer/java', 'src/test/chunks/java'])
         resources.setSrcDirs(['src/test/multiplayer/resources'])
         compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
         runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath

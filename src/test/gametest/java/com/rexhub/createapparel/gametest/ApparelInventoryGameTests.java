@@ -2,6 +2,7 @@ package com.rexhub.createapparel.gametest;
 
 import com.rexhub.createapparel.CreateApparel;
 import com.rexhub.createapparel.apparel.ApparelInventory;
+import com.rexhub.createapparel.apparel.ArmorVisibilitySlot;
 import com.rexhub.createapparel.garment.GarmentData;
 import com.rexhub.createapparel.garment.GarmentDefinitionManager;
 import com.rexhub.createapparel.garment.GarmentSlot;
@@ -20,6 +21,37 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 @PrefixGameTestTemplate(false)
 public final class ApparelInventoryGameTests {
     private ApparelInventoryGameTests() {
+    }
+
+    @GameTest(template = "apparel_state", batch = "apparel_state")
+    public static void armorVisibilityLifecycle(GameTestHelper helper) {
+        var inventory = new ApparelInventory();
+        var shirt = new ItemStack(ModItems.SHIRT_LONGSLEEVES.get());
+        inventory.setStackInSlot(GarmentSlot.TOP.ordinal(), shirt);
+        inventory.setForceSkin(true);
+        var old = inventory.serializeNBT(com.rexhub.createapparel.TestRegistries.lookup());
+        old.remove("ArmorVisibility");
+        for (boolean forced : new boolean[]{true, false}) {
+            old.putBoolean("ForceHideArmor", forced);
+            inventory.setArmorVisibility(ArmorVisibilitySlot.HELMET, true);
+            inventory.deserializeNBT(com.rexhub.createapparel.TestRegistries.lookup(), old);
+            helper.assertTrue(inventory.armorVisibility() == 0 && inventory.forceSkin(), "Legacy armor default");
+            helper.assertTrue(ItemStack.matches(inventory.getStack(GarmentSlot.TOP), shirt), "Migration keeps garments");
+        }
+        var copy = new ApparelInventory();
+        for (int mask = 0; mask <= ArmorVisibilitySlot.ALL; mask++) {
+            for (var part : ArmorVisibilitySlot.values()) inventory.setArmorVisibility(part, part.visible(mask));
+            var saved = inventory.serializeNBT(com.rexhub.createapparel.TestRegistries.lookup());
+            helper.assertTrue(!saved.contains("ForceHideArmor"), "Obsolete override must not be saved");
+            saved.putBoolean("ForceHideArmor", true);
+            inventory.deserializeNBT(com.rexhub.createapparel.TestRegistries.lookup(), saved);
+            copy.copyFrom(inventory);
+            copy.removeAll();
+            helper.assertTrue(copy.armorVisibility() == mask && copy.forceSkin(), "Clone and unequip keep settings");
+            copy.setStackInSlot(GarmentSlot.TOP.ordinal(), shirt.copy());
+            helper.assertTrue(copy.armorVisibility() == mask, "Re-equipping keeps settings");
+        }
+        helper.succeed();
     }
 
     @GameTest(template = "apparel_state", batch = "apparel_state")
@@ -53,6 +85,7 @@ public final class ApparelInventoryGameTests {
         inventory.insertItem(GarmentSlot.TOP.ordinal(), shirt, false);
         helper.assertTrue("normal".equals(inventory.styleState(GarmentSlot.TOP).styles().get("sleeves")), "Equip defaults");
         helper.assertTrue(inventory.setStyle(GarmentSlot.TOP, "sleeves", "rolled"), "Select rolled");
+        inventory.setArmorVisibility(ArmorVisibilitySlot.CHESTPLATE, true);
         var saved = inventory.serializeNBT(com.rexhub.createapparel.TestRegistries.lookup());
         ApparelInventory restored = new ApparelInventory();
         restored.deserializeNBT(com.rexhub.createapparel.TestRegistries.lookup(), saved);
@@ -65,9 +98,10 @@ public final class ApparelInventoryGameTests {
         helper.assertTrue(restored.copyStyles().equals(inventory.copyStyles()), "Clone keeps equipped styles");
         net.minecraft.network.RegistryFriendlyByteBuf buffer = new net.minecraft.network.RegistryFriendlyByteBuf(Unpooled.buffer(), com.rexhub.createapparel.TestRegistries.lookup(), net.neoforged.neoforge.network.connection.ConnectionType.NEOFORGE);
         try {
-            new ApparelInventorySyncPacket(1, inventory.copyContents(), inventory.copyStyles(), false, false,
+            new ApparelInventorySyncPacket(1, inventory.copyContents(), inventory.copyStyles(), false, inventory.armorVisibility(),
                     inventory.armProfile(), inventory.chestProfile(), inventory.skinTone()).encode(buffer);
             var packet = ApparelInventorySyncPacket.decode(buffer);
+            helper.assertTrue(packet.armorVisibility() == 2, "Packet armor visibility round trip");
             helper.assertTrue(packet.styles().equals(inventory.copyStyles()), "Packet style round trip");
             helper.assertTrue(ItemStack.matches(packet.contents().get(GarmentSlot.TOP.ordinal()), shirt), "Packet item round trip");
         } finally {

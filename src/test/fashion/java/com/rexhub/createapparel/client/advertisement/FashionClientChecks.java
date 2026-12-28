@@ -6,12 +6,20 @@ import com.rexhub.createapparel.advertisement.*;
 import com.rexhub.createapparel.entity.Citizen;
 import com.rexhub.createapparel.init.ModEntities;
 import com.rexhub.createapparel.photo.*;
+import net.createmod.ponder.foundation.ui.PonderUI;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.Button;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.world.level.levelgen.WorldOptions;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
 import net.neoforged.api.distmarker.Dist;
+import com.rexhub.createapparel.commerce.BagConfiguration;
+import com.rexhub.createapparel.commerce.BagSettings;
+import com.rexhub.createapparel.commerce.ShoppingBags;
+import com.rexhub.createapparel.commerce.ShoppingVisual;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.Mod;
 import java.nio.file.Path;
@@ -23,15 +31,45 @@ public final class FashionClientChecks {
     private static volatile AdvertisingPhotoData photo;
     private static volatile Throwable failure;
     private static volatile int menuCitizenId;
+    private static volatile com.rexhub.createapparel.commerce.ShopInteraction.Open shop;
     private static long generation;
     private static java.util.concurrent.CompletableFuture<Void> reload;
     private static int cameraStep;
     private static int cameraFrames;
     private static boolean heardTrade;
     private static net.minecraft.world.item.ItemStack cameraOutfit = net.minecraft.world.item.ItemStack.EMPTY;
+    private static final BlockPos BAG_TEST_POS = new BlockPos(0, -60, 42);
+    private static volatile boolean bagSaved;
     private static volatile boolean cameraOwnedPreserved;
     private static volatile boolean cameraStylesResent;
+    private static String world;
+
     private FashionClientChecks() { }
+    @SubscribeEvent public static void photoFrame(net.neoforged.neoforge.client.event.RenderFrameEvent.Post event) {
+        if ((stage == 121 || stage == 125) && Minecraft.getInstance().getOverlay() == null) {
+            try {
+                if (stage == 121) {
+                    if (PhotoBatchChecks.frame()) stage = 122;
+                } else if (PhotoBatchChecks.rejoined()) {
+                    LogUtils.getLogger().info("FASHION_CLIENT_QA_SUCCESS photo batch");
+                    stage = 99;
+                    Minecraft.getInstance().stop();
+                }
+            } catch (Throwable throwable) {
+                failure = throwable;
+            }
+            return;
+        }
+    }
+    @SubscribeEvent public static void photoStart(net.neoforged.neoforge.client.event.RenderFrameEvent.Pre event) {
+        if (stage != 6 || reload == null || !reload.isDone()
+                || Minecraft.getInstance().getOverlay() != null || PhotoLifetimeChecks.done()) return;
+        try {
+            PhotoLifetimeChecks.frame(photo);
+        } catch (Throwable throwable) {
+            failure = throwable;
+        }
+    }
     @SubscribeEvent public static void tick(net.neoforged.neoforge.client.event.ClientTickEvent.Post event) {
         if (!Boolean.getBoolean("apparel.fashionTest.client") || stage == 99) return;
         var mc = Minecraft.getInstance(); if (mc.getOverlay() != null) return;
@@ -41,13 +79,65 @@ public final class FashionClientChecks {
             if (stage == 0 && mc.screen != null) {
                 stage = 1; mc.options.pauseOnLostFocus = false; mc.options.renderDistance().set(6); mc.options.simulationDistance().set(6); mc.options.guiScale().set(2);
                 org.lwjgl.glfw.GLFW.glfwSetWindowSize(mc.getWindow().getWindow(), 1280, 720); mc.resizeDisplay();
-                mc.createWorldOpenFlows().createFreshLevel("fashion-qa-" + System.nanoTime(),
+                world = "fashion-qa-" + System.nanoTime();
+                mc.createWorldOpenFlows().createFreshLevel(world,
                         new net.minecraft.world.level.LevelSettings("Fashion QA", net.minecraft.world.level.GameType.CREATIVE, false, net.minecraft.world.Difficulty.PEACEFUL,
                                 false, new net.minecraft.world.level.GameRules(), net.minecraft.world.level.WorldDataConfiguration.DEFAULT), new WorldOptions(23, false, false),
                         access -> access.registryOrThrow(Registries.WORLD_PRESET).getHolderOrThrow(WorldPresets.FLAT).value().createWorldDimensions(), new net.minecraft.client.gui.screens.TitleScreen()); return;
             }
+            if (stage == 122) {
+                stage = 123;
+                mc.level.disconnect();
+                mc.disconnect(new net.minecraft.client.gui.screens.TitleScreen());
+                return;
+            }
+            if (stage == 123 && mc.screen instanceof net.minecraft.client.gui.screens.TitleScreen title) {
+                stage = 124;
+                ticks = 0;
+                mc.createWorldOpenFlows().openWorld(world, () -> mc.setScreen(title));
+                return;
+            }
             if (mc.player == null || mc.level == null || mc.getSingleplayerServer() == null) return;
+            if (!System.getProperty("apparel.photoSkin", "").isBlank()) {
+                if (stage == 1) {
+                    mc.setScreen(null);
+                    stage = 140;
+                } else if (stage == 140 && OfflineSkinChecks.ready(mc, "initial")) {
+                    reload = mc.reloadResourcePacks();
+                    stage = 141;
+                } else if (stage == 141 && reload.isDone() && OfflineSkinChecks.ready(mc, "reload")) {
+                    stage = 122;
+                } else if (stage == 124 && OfflineSkinChecks.ready(mc, "reconnect")) {
+                    LogUtils.getLogger().info("FASHION_CLIENT_QA_SUCCESS offline skin");
+                    stage = 99;
+                    mc.stop();
+                }
+                return;
+            }
+            if (Boolean.getBoolean("apparel.chunkChecks")) {
+                if (stage == 1) {
+                    mc.setScreen(null);
+                    ChunkWorldChecks.prepare(mc);
+                    stage = 130;
+                } else if (stage == 130 && ChunkWorldChecks.ready(mc)) {
+                    stage = 122;
+                } else if (stage == 124 && ChunkWorldChecks.afterReconnect(mc)) {
+                    LogUtils.getLogger().info("FASHION_CLIENT_QA_SUCCESS chunks");
+                    stage = 99;
+                    mc.stop();
+                }
+                return;
+            }
+            if (stage == 124 && ++ticks >= 20) stage = 125;
+            if (stage >= 121) return;
             if (stage == 1) {
+                if (!System.getProperty("apparel.photoBatch", "").isBlank()) {
+                    stage = 121;
+                    mc.setScreen(null);
+                    mc.options.enableVsync().set(false);
+                    mc.options.framerateLimit().set(260);
+                    return;
+                }
                 stage = 2; mc.setScreen(null);
                 mc.getSingleplayerServer().execute(() -> {
                     try {
@@ -57,9 +147,10 @@ public final class FashionClientChecks {
                         player.getInventory().selected = 0; player.getInventory().setItem(0, new net.minecraft.world.item.ItemStack(PhotoRegistries.CAMERA.get()));
                         player.getInventory().setItem(1, new net.minecraft.world.item.ItemStack(PhotoRegistries.ADVERTISING_PHOTO.get()));
                         player.getInventory().setItem(2, new net.minecraft.world.item.ItemStack(AdvertisementRegistries.POSTER_ITEM.get()));
-                        player.getInventory().setItem(3, new net.minecraft.world.item.ItemStack(com.rexhub.createapparel.fashion.FashionRegistries.CASH_REGISTER_ITEM.get()));
+                        player.getInventory().setItem(3, new net.minecraft.world.item.ItemStack(ShoppingBags.BAGGER_ITEM.get()));
+                        level.setBlockAndUpdate(new BlockPos(-5, -60, -1), ShoppingBags.BAGGER.get().defaultBlockState());
+                        level.setBlockAndUpdate(new BlockPos(-5, -60, -2), ShoppingBags.RE_BAGGER.get().defaultBlockState());
                         player.getInventory().setItem(4, new net.minecraft.world.item.ItemStack(AdvertisementRegistries.SIGNAGE_BROADCASTER_ITEM.get()));
-                        level.setBlockAndUpdate(new BlockPos(-5, -60, -1), com.rexhub.createapparel.fashion.FashionRegistries.CASH_REGISTER.get().defaultBlockState());
                         level.setBlockAndUpdate(new BlockPos(-5, -60, 1), AdvertisementRegistries.SIGNAGE_BROADCASTER.get().defaultBlockState());
                         Citizen citizen = Objects.requireNonNull(ModEntities.CITIZEN.get().create(level)); citizen.setPos(0, -60, 1); citizen.setNoAi(true);
                         level.addFreshEntity(citizen); photo = PhotographyService.snapshot(citizen); citizen.discard();
@@ -87,9 +178,17 @@ public final class FashionClientChecks {
                     } catch (Throwable throwable) { failure = throwable; }
                 }); return;
             }
-            if (photo == null || ++ticks < 40) return;
+            if (photo == null || ++ticks < (stage == 113 ? 2 : 40)) return;
             if (!AdvertisementIconGenerator.generate()) return;
             if (stage == 2) {
+                for (var bag : ShoppingBags.ITEMS) {
+                    var model = com.simibubi.create.AllPartialModels.PACKAGES.get(bag.getId());
+                    var rigging = com.simibubi.create.AllPartialModels.PACKAGE_RIGGING.get(bag.getId());
+                    var missing = mc.getModelManager().getMissingModel();
+                    if (model == null || rigging == null || model.get() == missing || rigging.get() == missing
+                            || mc.getItemRenderer().getModel(bag.get().getDefaultInstance(), mc.level, mc.player, 0) == missing)
+                        throw new AssertionError("Missing bag model or rigging " + bag.getId());
+                }
                 for (int slot = 0; slot < 5; slot++) {
                     var stack = mc.player.getInventory().getItem(slot);
                     if (stack.isEmpty() || mc.getItemRenderer().getModel(stack, mc.level, mc.player, 0) == mc.getModelManager().getMissingModel()) {
@@ -139,10 +238,12 @@ public final class FashionClientChecks {
             if (stage == 5) {
                 if (!(mc.screen instanceof PhotographyScreen screen) || !checkCamera(mc, screen)) return;
                 screenshot("fashion-photography-gui.png"); generation = com.rexhub.createapparel.client.garment.ClientGarmentAssets.INSTANCE.generation();
+                PhotoLifetimeChecks.remember();
                 mc.player.closeContainer(); reload = mc.reloadResourcePacks(); stage = 6; ticks = 0; return;
             }
             if (stage == 6) {
                 if (!reload.isDone()) return; reload.join();
+                if (!PhotoLifetimeChecks.done()) return;
                 var returned = mc.player.getInventory().getItem(10);
                 if (!returned.is(com.rexhub.createapparel.init.ModItems.T_SHIRT.get()) || !com.rexhub.createapparel.item.ItemData.hasData(returned) || !com.rexhub.createapparel.item.ItemData.read(returned).getBoolean("CameraTrial"))
                     throw new AssertionError("Closing did not synchronize the original owned clothing");
@@ -224,16 +325,353 @@ public final class FashionClientChecks {
                 if (!(mc.screen instanceof com.rexhub.createapparel.client.screen.CitizenScreen screen)
                         || !screen.getMenu().citizen().citizenState().fashion().forceFashion()) return;
                 screenshot("fashion-outfit-locked.png");
+                stage = 120;
+                ticks = 0;
+                mc.getSingleplayerServer().execute(() -> {
+                    try { spawnShoppers(mc.getSingleplayerServer().overworld()); }
+                    catch (Throwable throwable) { failure = throwable; }
+                });
+                return;
+            }
+            if (stage == 120) {
+                if (!shoppersRendered) return;
+                screenshot("commerce-citizen-shopping.png");
+                mc.getSingleplayerServer().execute(() -> {
+                    for (int id : shoppers) {
+                        var shopper = mc.getSingleplayerServer().overworld().getEntity(id);
+                        if (shopper != null) shopper.discard();
+                    }
+                });
                 mc.player.closeContainer();
                 AdvertisementSceneClientChecks.start(mc); stage = 95; ticks = 0; return;
             }
             if (stage == 95 && AdvertisementSceneClientChecks.tick(mc)) {
-                com.rexhub.createapparel.client.fashion.RetailClientChecks.start(mc); stage = 10; ticks = 0; return;
+                com.rexhub.createapparel.client.screen.BagScreen.open(new com.rexhub.createapparel.commerce.BagConfiguration.Open(
+                        new BlockPos(-5, -60, -1), new BagSettings(1, 11, BagSettings.RANDOM_RARE)));
+                stage = 96;
+                ticks = 0;
+                return;
             }
-            if (stage == 10 && com.rexhub.createapparel.client.fashion.RetailClientChecks.tick(mc)) {
+            if (stage == 96) {
+                if (!(mc.screen instanceof com.rexhub.createapparel.client.screen.BagScreen)) throw new AssertionError("Bagger controls");
+                screenshot("commerce-bagger.png");
+                var buttons = mc.screen.children().stream().filter(Button.class::isInstance).map(Button.class::cast).toList();
+                var palette = buttons.get(3);
+                palette.onPress();
+                stage = 90;
+                ticks = 0;
+                return;
+            }
+            if (stage == 90) {
+                screenshot("commerce-palette.png");
+                var screen = Objects.requireNonNull(mc.screen);
+                screen.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE, 0, 0);
+                var buttons = screen.children().stream().filter(Button.class::isInstance).map(Button.class::cast).toList();
+                var palette = buttons.get(3);
+                for (int i : new int[]{0, 3, 2}) {
+                    var control = buttons.get(i);
+                    if (!screen.mouseScrolled(control.getX() + 2, control.getY() + 2, 0, -1)) throw new AssertionError("Bag scroll " + i);
+                }
+                if (palette.active || screen.mouseScrolled(palette.getX() + 2, palette.getY() + 2, 0, -1))
+                    throw new AssertionError("Random color must disable the palette");
+                stage = 91;
+                ticks = 0;
+                return;
+            }
+            if (stage == 91) {
+                screenshot("commerce-random.png");
+                var screen = Objects.requireNonNull(mc.screen);
+                var design = screen.children().stream().filter(Button.class::isInstance).map(Button.class::cast).toList().get(1);
+                if (!screen.mouseScrolled(design.getX() + 2, design.getY() + 2, 0, -1)
+                        || !design.getMessage().getString().contains("Creeper")) throw new AssertionError("Rare design scroll");
+                stage = 92;
+                ticks = 0;
+                return;
+            }
+            if (stage == 92) {
+                screenshot("commerce-design.png");
+                var controls = mc.screen.children().stream().filter(Button.class::isInstance).map(Button.class::cast).toList();
+                String preset = net.minecraft.client.resources.language.I18n.get("screen.createapparel.bag_by_design");
+                for (int i : new int[]{0, 2}) {
+                    var button = controls.get(i);
+                    if (button.active || !button.getMessage().getString().contains(preset))
+                        throw new AssertionError("Fixed design must replace the previous size and color labels");
+                }
+                var server = Objects.requireNonNull(mc.getSingleplayerServer());
+                server.execute(() -> {
+                    try { shop = CommerceClientFixture.create(server.overworld()); }
+                    catch (Throwable error) { failure = error; }
+                });
+                stage = 97;
+                ticks = 0;
+                return;
+            }
+            if (stage == 97 && shop != null) {
+                com.rexhub.createapparel.client.screen.ShopScreen.open(shop);
+                if (!(mc.screen instanceof com.rexhub.createapparel.client.screen.ShopScreen)) return;
+                stage = 98;
+                ticks = 0;
+                return;
+            }
+            if (stage == 98) {
+                if (!(mc.screen instanceof com.rexhub.createapparel.client.screen.ShopScreen)) throw new AssertionError("Shop closed");
+                screenshot("commerce-mannequin.png");
+                com.rexhub.createapparel.client.screen.ShopPreviewChecks.checkFaceCenters();
+                stage = 93;
+                ticks = 0;
+                return;
+            }
+            if (stage == 93) {
+                screenshot("commerce-price.png");
+                if (!(mc.screen instanceof com.rexhub.createapparel.client.screen.ShopScreen screen)
+                        || !screen.mouseClicked(screen.width / 2 - 48, screen.height / 2 - 14, 1))
+                    throw new AssertionError("Missing price hit target");
+                stage = 94;
+                ticks = 0;
+                return;
+            }
+            if (stage == 94) {
+                if (!(mc.screen instanceof com.simibubi.create.foundation.blockEntity.behaviour.ValueSettingsScreen board))
+                    throw new AssertionError("Long press did not open Create amount board");
+                screenshot("commerce-price-amount.png");
+                board.onClose();
+                if (!(mc.screen instanceof com.rexhub.createapparel.client.screen.ShopScreen))
+                    throw new AssertionError("Amount board lost shop");
+                mc.setScreen(null);
+                mc.options.hideGui = true;
+                var server = Objects.requireNonNull(mc.getSingleplayerServer());
+                server.execute(() -> {
+                    try { CommerceClientFixture.showcase(server.overworld()); }
+                    catch (Throwable error) { failure = error; }
+                });
+                stage = 100;
+                ticks = 0;
+                return;
+            }
+            if (stage == 100) {
+                screenshot("commerce-machines.png");
+                var server = Objects.requireNonNull(mc.getSingleplayerServer());
+                server.execute(() -> {
+                    var player = server.getPlayerList().getPlayers().get(0);
+                    player.connection.teleport(2.8, -60, 18.4, 41, 8);
+                    player.getInventory().setItem(0, ShoppingBags.ITEMS.get(27).get().getDefaultInstance());
+                });
+                mc.options.hideGui = false;
+                stage = 101;
+                ticks = 0;
+                return;
+            }
+            if (stage == 101) {
+                screenshot("commerce-bags.png");
+                mc.getToasts().clear();
+                mc.setScreen(CommerceClientFixture.catalog());
+                stage = 102;
+                ticks = 0;
+                return;
+            }
+            if (stage == 102) {
+                screenshot("commerce-catalog.png");
+                mc.setScreen(null);
+                var server = Objects.requireNonNull(mc.getSingleplayerServer());
+                server.execute(() -> {
+                    var player = server.getPlayerList().getPlayers().get(0);
+                    player.connection.teleport(0.5, -60, 40, 0, -22);
+                    player.setItemSlot(net.minecraft.world.entity.EquipmentSlot.OFFHAND, ShoppingBags.ITEMS.get(62).get().getDefaultInstance());
+                });
+                mc.options.setCameraType(net.minecraft.client.CameraType.THIRD_PERSON_FRONT);
+                stage = 103;
+                ticks = 0;
+                return;
+            }
+            if (stage == 103) {
+                if (ticks == 40) screenshot("commerce-gravity.png");
+                if (!BagMotionChecks.tick(mc, ticks - 40)) return;
+                mc.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON);
+                mc.options.hideGui = true;
+                showPonder(mc, ShoppingBags.BAGGER_ITEM.get(), 176);
+                stage = 104;
+                ticks = 0;
+                return;
+            }
+            if (stage == 104) {
+                screenshot("commerce-ponder-bagger.png");
+                showPonder(mc, ShoppingBags.RE_BAGGER_ITEM.get(), 402);
+                stage = 105;
+                ticks = 0;
+                return;
+            }
+            if (stage == 105) {
+                screenshot("commerce-ponder-rebagger.png");
+                showPonder(mc, com.rexhub.createapparel.init.ModItems.CLOTHING_RACK.get(), 377);
+                stage = 106;
+                ticks = 0;
+                return;
+            }
+            if (stage == 106) {
+                screenshot("commerce-ponder-shop.png");
+                mc.options.hideGui = false;
+                mc.setScreen(null);
+                var server = Objects.requireNonNull(mc.getSingleplayerServer());
+                server.execute(() -> {
+                    var player = server.getPlayerList().getPlayers().get(0);
+                    player.getInventory().setItem(0, com.rexhub.createapparel.init.ModItems.SMART_PHONE.get().getDefaultInstance());
+                    server.overworld().setBlockAndUpdate(BAG_TEST_POS, ShoppingBags.RE_BAGGER.get().defaultBlockState());
+                    com.rexhub.createapparel.network.ModNetwork.openBags(player,
+                            new BagConfiguration.Open(BAG_TEST_POS, new BagSettings(2, 4, BagSettings.FIRST_DESIGN + 8)));
+                });
+                stage = 107;
+                ticks = 0;
+                return;
+            }
+            if (stage == 107) {
+                if (!(mc.screen instanceof com.rexhub.createapparel.client.screen.BagScreen screen))
+                    throw new AssertionError("Missing Re-Bagger screen");
+                screenshot("commerce-rebagger.png");
+                var buttons = screen.children().stream().filter(Button.class::isInstance).map(Button.class::cast).toList();
+                var design = buttons.get(1);
+                if (!design.getMessage().getString().contains("Up")) throw new AssertionError("Server design did not reach GUI");
+                screen.mouseScrolled(design.getX() + 1, design.getY() + 1, 0, -1);
+                buttons.get(4).onPress();
+                stage = 108;
+                ticks = 0;
+                return;
+            }
+            if (stage == 108) {
+                var server = Objects.requireNonNull(mc.getSingleplayerServer());
+                server.execute(() -> {
+                    var machine = server.overworld().getBlockEntity(BAG_TEST_POS);
+                    if (machine instanceof ShoppingBags.ReBagger &&
+                            BagSettings.load(machine.getPersistentData()).equals(new BagSettings(2, 4, BagSettings.FIRST_DESIGN + 9))) {
+                        bagSaved = true;
+                    } else failure = new AssertionError("Selected design was not saved on Re-Bagger");
+                });
+                stage = 109;
+                return;
+            }
+            if (stage == 109 && bagSaved) {
+                var server = Objects.requireNonNull(mc.getSingleplayerServer());
+                server.execute(() -> {
+                    try { CommerceClientFixture.mirror(server.overworld()); }
+                    catch (Throwable error) { failure = error; }
+                });
+                mc.options.hideGui = true;
+                stage = 110;
+                ticks = 0;
+                return;
+            }
+            if (stage == 110) {
+                screenshot("commerce-mirror.png");
+                if (net.neoforged.fml.ModList.get().isLoaded("iris")) {
+                    boolean active = com.rexhub.createapparel.client.compat.IrisCompat.shadersActive();
+                    var view = com.rexhub.createapparel.client.mirror.MirrorRenderManager.INSTANCE.reflectionViewKey();
+                    var textures = view.getClass().getDeclaredField("textures");
+                    textures.setAccessible(true);
+                    int targets = ((java.util.Map<?, ?>) textures.get(view)).size();
+                    if (active != (targets == 0)) throw new AssertionError("Unexpected mirror targets " + targets);
+                    com.mojang.logging.LogUtils.getLogger().info("IRIS_MIRROR_OK shaders={} targets={}", active, targets);
+                }
+                mc.options.hideGui = false;
+                var server = Objects.requireNonNull(mc.getSingleplayerServer());
+                server.execute(() -> {
+                    try { CommerceClientFixture.rack(server.overworld()); }
+                    catch (Throwable error) { failure = error; }
+                });
+                stage = 111;
+                ticks = 0;
+                return;
+            }
+            if (stage == 111) {
+                screenshot("commerce-rack.png");
+                var server = Objects.requireNonNull(mc.getSingleplayerServer());
+                server.execute(() -> server.getPlayerList().getPlayers().get(0).connection.teleport(8.5, -60, 40, 0, 10.5F));
+                stage = 112;
+                ticks = 0;
+                return;
+            }
+            if (stage == 112) {
+                if (ticks == 40) {
+                    screenshot("commerce-rack-price.png");
+                    var pos = new net.minecraft.core.BlockPos(8, -60, 43);
+                    var rack = (com.rexhub.createapparel.block.entity.ClothingRackBlockEntity) mc.level.getBlockEntity(pos);
+                    var offer = rack.display().offers(mc.level.registryAccess(), pos).stream().findFirst().orElseThrow();
+                    com.rexhub.createapparel.client.screen.ShopScreen.open(
+                            new com.rexhub.createapparel.commerce.ShopInteraction.Open(offer.source().save(), true, true));
+                    return;
+                }
+                if (ticks < 56) return;
+                if (!(mc.screen instanceof com.rexhub.createapparel.client.screen.ShopScreen))
+                    throw new AssertionError("Rack menu closed");
+                screenshot("commerce-rack-screen.png");
+                mc.setScreen(null);
+                mc.player.setYRot(15);
+                mc.player.yRotO = 15;
+                stage = 113;
+                ticks = 0;
+                return;
+            }
+            if (stage == 113) {
+                screenshot("commerce-rack-clear.png");
+                var server = Objects.requireNonNull(mc.getSingleplayerServer());
+                server.execute(() -> {
+                    try {
+                        var player = server.getPlayerList().getPlayers().get(0);
+                        player.connection.teleport(16.5, -60, 40, -90, 12);
+                        CommerceClientFixture.create(server.overworld());
+                    } catch (Throwable error) { failure = error; }
+                });
+                stage = 114;
+                ticks = 0;
+                return;
+            }
+            if (stage == 114 || stage >= 116 && stage <= 119) {
+                if (!(mc.hitResult instanceof com.rexhub.createapparel.entity.MannequinPicking.PartHit hit)
+                        || !(hit.getEntity() instanceof com.rexhub.createapparel.entity.Mannequin model))
+                    throw new AssertionError("Sales mannequin not targeted at stage " + stage);
+                var slot = com.rexhub.createapparel.entity.MannequinInteraction.clickedSlot(model.variant(), hit.part(),
+                        model.mannequinState().loadout());
+                String name = slot.map(Enum::name).orElse("NONE");
+                String expected = switch (stage) {
+                    case 114 -> "TOP";
+                    case 116 -> "FACE";
+                    case 117 -> "BOTTOM";
+                    case 118 -> "FEET";
+                    default -> "NONE";
+                };
+                if (!expected.equals(name)) throw new AssertionError("Expected " + expected + " at stage " + stage + ", got " + name);
+                screenshot("commerce-mannequin-" + (stage == 114 ? "hover" : name.toLowerCase(java.util.Locale.ROOT)) + ".png");
+                if (stage != 119) {
+                    float pitch = switch (stage) {
+                        case 114 -> -3;
+                        case 116 -> 31;
+                        case 117 -> 39;
+                        default -> 43.6F;
+                    };
+                    mc.player.setXRot(pitch);
+                    mc.player.xRotO = pitch;
+                    stage = stage == 114 ? 116 : stage + 1;
+                    ticks = 0;
+                    return;
+                }
+                Objects.requireNonNull(mc.gameMode).interactAt(mc.player, model, hit, net.minecraft.world.InteractionHand.MAIN_HAND);
+                stage = 115;
+                ticks = 0;
+                return;
+            }
+            if (stage == 115) {
+                if (!(mc.screen instanceof com.rexhub.createapparel.client.screen.ShopScreen)
+                        || !mc.player.getMainHandItem().isEmpty())
+                    throw new AssertionError("Mannequin should open the shop without issuing a receipt");
                 LogUtils.getLogger().info("FASHION_CLIENT_QA_SUCCESS"); stage = 99; mc.stop();
             }
         } catch (Throwable throwable) { stage = 99; LogUtils.getLogger().error("FASHION_CLIENT_QA_FAILED", throwable); mc.stop(); }
+    }
+    @SubscribeEvent public static void renderShopHover(net.neoforged.neoforge.client.event.ScreenEvent.Render.Pre event) {
+        if (!Boolean.getBoolean("apparel.fashionTest.client") || (stage != 98 && stage != 93 && stage != 94)
+                || !(event.getScreen() instanceof com.rexhub.createapparel.client.screen.ShopScreen screen)) return;
+        event.setCanceled(true);
+        int offset = stage == 98 ? 24 : 54;
+        screen.renderWithTooltip(event.getGuiGraphics(), screen.width / 2 - 102 + offset,
+                screen.height / 2 - 68 + offset, event.getPartialTick());
     }
     @SubscribeEvent public static void renderLockHover(net.neoforged.neoforge.client.event.ScreenEvent.Render.Pre event) {
         if (!Boolean.getBoolean("apparel.fashionTest.client") || stage != 9
@@ -248,7 +686,7 @@ public final class FashionClientChecks {
                 .filter(button -> button.getMessage().equals(net.minecraft.network.chat.Component.translatable("screen.createapparel.fashion.lock")))
                 .findFirst().orElseThrow(() -> new AssertionError("Outfit lock icon button is missing"));
     }
-    private static boolean capture(AdvertisingPhotoData data, int width, int height, String filename) throws java.io.IOException {
+    static boolean capture(AdvertisingPhotoData data, int width, int height, String filename) throws java.io.IOException {
         var image = PhotoRenderCache.image(data, width, height); if (image == null) return false;
         if (!PhotoRenderCache.image(data, width, height).texture().equals(image.texture())) throw new AssertionError("Equivalent images do not share cache");
         int before = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_TEXTURE_BINDING_2D);
@@ -446,8 +884,67 @@ public final class FashionClientChecks {
             screen.mouseReleased(x, y, 0);
         }
     }
-    private static Path output(String name) { return Path.of(System.getProperty("apparel.fashionTest.projectDir"), "build", name); }
-    private static void screenshot(String name) throws java.io.IOException {
+    private static Path output(String name) { return Path.of(System.getProperty("apparel.fashionTest.projectDir"), "build", System.getProperty("apparel.screenFolder", ""), name); }
+    static void screenshot(String name) throws java.io.IOException {
         try (var pixels = net.minecraft.client.Screenshot.takeScreenshot(Minecraft.getInstance().getMainRenderTarget())) { pixels.writeToFile(output(name)); }
+    }
+
+    private static void showPonder(Minecraft mc, net.minecraft.world.item.Item item, int time) {
+        var ui = PonderUI.of(item.getDefaultInstance());
+        mc.setScreen(ui);
+        ui.seekToTime(time);
+    }
+
+    private static volatile int[] shoppers;
+    private static boolean shoppersRendered;
+
+    private static void spawnShoppers(net.minecraft.server.level.ServerLevel level) {
+        var models = new ItemStack[]{com.simibubi.create.AllItems.SHOPPING_LIST.asStack(),
+                com.simibubi.create.AllItems.SHOPPING_LIST.asStack(), new ItemStack(ShoppingBags.ITEMS.get(65).get()),
+                com.simibubi.create.content.logistics.box.PackageItem.containing(java.util.List.of(new ItemStack(Items.APPLE))),
+                new ItemStack(Items.APPLE), new ItemStack(Items.POTION)};
+        int[] ids = new int[models.length];
+        for (int i = 0; i < models.length; i++) {
+            var shopper = Objects.requireNonNull(ModEntities.CITIZEN.get().create(level));
+            shopper.setNoAi(true);
+            shopper.setPos(i - 2, -60, -6);
+            shopper.citizenState().loadout().setStackInSlot(com.rexhub.createapparel.garment.GarmentSlot.TOP.ordinal(),
+                    new ItemStack(com.rexhub.createapparel.init.ModItems.SHIRT_LONGSLEEVES.get()));
+            var motion = switch (i) {
+                case 1 -> ShoppingVisual.Motion.HANDOFF;
+                case 4 -> ShoppingVisual.Motion.EAT;
+                case 5 -> ShoppingVisual.Motion.DRINK;
+                default -> ShoppingVisual.Motion.CARRY;
+            };
+            shopper.showShoppingVisual(ShoppingVisual.of(models[i], motion, level.getGameTime() + 60));
+            level.addFreshEntity(shopper);
+            ids[i] = shopper.getId();
+        }
+        shoppers = ids;
+    }
+
+    @SubscribeEvent
+    public static void renderShoppers(net.neoforged.neoforge.client.event.ScreenEvent.Render.Pre event) {
+        if (stage != 120 || shoppers == null) return;
+        var mc = Minecraft.getInstance();
+        var graphics = event.getGuiGraphics();
+        event.setCanceled(true);
+        int width = event.getScreen().width;
+        int height = event.getScreen().height;
+        graphics.fill(0, 0, width, height, 0xff80868b);
+        for (int i = 0; i < shoppers.length; i++) {
+            if (!(mc.level.getEntity(shoppers[i]) instanceof Citizen citizen)) return;
+            var visual = citizen.shoppingVisual();
+            if (visual.item().isEmpty() || !visual.item().getComponentsPatch().isEmpty() || !citizen.getMainHandItem().isEmpty())
+                throw new AssertionError("Missing or unsafe display item " + i);
+            int x = (2 * i + 1) * width / 12;
+            citizen.yBodyRot = citizen.yBodyRotO = i == 5 ? 255 : i == 0 ? 190 : 205;
+            if (i == 1) citizen.showShoppingVisual(ShoppingVisual.of(visual.item(), visual.motion(), mc.level.getGameTime() + 3));
+            var pose = new org.joml.Quaternionf().rotateZ((float) Math.PI);
+            com.rexhub.createapparel.client.renderer.CitizenRenderer.withPreview(() ->
+                    net.minecraft.client.gui.screens.inventory.InventoryScreen.renderEntityInInventory(
+                            graphics, x, height / 2 + 80, 78, new org.joml.Vector3f(), pose, new org.joml.Quaternionf(), citizen));
+        }
+        shoppersRendered = true;
     }
 }

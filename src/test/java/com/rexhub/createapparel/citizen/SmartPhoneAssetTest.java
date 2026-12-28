@@ -23,8 +23,8 @@ class SmartPhoneAssetTest {
     @Test
     void phoneSummaryAndShiftInstructionsCoverCitizenAndRouteEditing() throws Exception {
         String prefix = "guide.createapparel.phone.tooltip.";
-        for (var translation : java.util.Map.of("ja_jp", "市民の管理と経路グラフの編集に使用。",
-                "en_us", "Manages Citizens and edits the Route Graph.").entrySet()) {
+        for (var translation : java.util.Map.of("ja_jp", "市民の管理や移動経路の設定、紙袋の外見の変更、店舗と広告のリンクに使用。",
+                "en_us", "Manage Citizens and their routes. Customize shopping bags and link shops to ads.").entrySet()) {
             var language = JsonParser.parseString(Files.readString(Path.of(
                     "src/generated/resources/assets/createapparel/lang/" + translation.getKey() + ".json"))).getAsJsonObject();
             assertEquals(translation.getValue(), language.get(prefix + "summary").getAsString());

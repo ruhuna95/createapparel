@@ -1,0 +1,13 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="MIT"
+[[mods]]
+modId="apparel_migration_probe"
+version="1.0"
+displayName="Apparel Migration Probe"
+[[dependencies.apparel_migration_probe]]
+modId="createapparel"
+type="required"
+versionRange="[0.1.1,)"
+ordering="AFTER"
+side="BOTH"

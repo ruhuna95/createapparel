@@ -11,6 +11,11 @@ sourceSets {
         compileClasspath = sourceSets.main.compileClasspath
         runtimeClasspath = output + compileClasspath
     }
+    migrationProbe {
+        java.setSrcDirs(['src/test/release/java'])
+        resources.setSrcDirs(['src/test/release/resources'])
+        compileClasspath = sourceSets.main.output + sourceSets.main.compileClasspath
+    }
     productionProbe {
         java.setSrcDirs(['src/test/production/probe'])
         resources.setSrcDirs(['src/test/production/resources'])
@@ -68,6 +73,13 @@ tasks.register('verifyProductionLogChecks', Exec) {
 }
 tasks.named('check').configure { dependsOn 'verifyProductionLogChecks' }
 
+tasks.register('migrationProbeJar', Jar) {
+    group = 'verification'
+    archiveBaseName = 'apparel-migration-probe'
+    destinationDirectory = layout.buildDirectory.dir('production-tests')
+    from sourceSets.migrationProbe.output
+}
+
 tasks.register('productionProbeJar', Jar) {
     group = 'verification'
     archiveBaseName = 'apparel-production-probe'
@@ -99,7 +111,7 @@ tasks.register('prepareProductionLaunch') {
                       audit: auditInput.get().asFile.absolutePath,
                       verifierClasspath: sourceSets.mixinVerifier.runtimeClasspath.asPath,
                       optionalTargets: configurations.productionMixinTargets.files.collect { it.absolutePath } +
-                              sourceSets.main.compileClasspath.files.findAll { it.name.startsWith('destroy-') }.collect { it.absolutePath },
+                              sourceSets.main.compileClasspath.files.findAll { it.name.startsWith('destroy-') || it.name.toLowerCase().contains('player-animation-library') || it.name.startsWith('PlayerAnimationLib') }.collect { it.absolutePath },
                       installer: configurations.productionInstaller.singleFile.absolutePath,
                       mods: configurations.productionMods.files.collect { it.absolutePath }]
         def input = file('build/production-tests/launch-input.json')

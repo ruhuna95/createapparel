@@ -115,8 +115,8 @@ class CitizenSpawnOptionsTest {
 
     @Test
     void completionReplacesOnlyCurrentPositionalToken() {
-        String input = "createapparel citizen slim * child natural ";
-        int start = "createapparel citizen ".length();
+        String input = "createapparel citizen spawn slim * child natural ";
+        int start = "createapparel citizen spawn ".length();
         var suggestions = CitizenCommand.suggest(new SuggestionsBuilder(input, start)).join();
         assertEquals(input.length(), suggestions.getRange().getStart());
         assertTrue(suggestions.getList().stream().anyMatch(suggestion -> suggestion.getText().equals("twintails")));

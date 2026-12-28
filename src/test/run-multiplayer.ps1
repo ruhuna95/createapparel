@@ -1,7 +1,9 @@
 param(
     [string]$RunId = ('validation-' + [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()),
     [int]$Port = 25585,
+    [string]$AnimationMods,
     [switch]$Offline,
+    [switch]$AcceptEula,
     [switch]$ResumeOnly
 )
 
@@ -44,6 +46,17 @@ try {
                     [Environment]::SetEnvironmentVariable($entry.Name, $entry.Value, 'Process')
                 }
                 $arguments = ($launch.command | Select-Object -Skip 1 | ForEach-Object { ConvertTo-NativeArgument $_ }) -join ' '
+                if ($AnimationMods) {
+                    $mods = Join-Path $launch.directory 'mods'
+                    [IO.Directory]::CreateDirectory($mods) | Out-Null
+                    foreach ($jar in (Get-ChildItem -LiteralPath $AnimationMods -Filter '*.jar' -File)) {
+                        Copy-Item -LiteralPath $jar.FullName -Destination $mods
+                    }
+                    $arguments = '-Dapparel.multiplayer.animations=true ' + $arguments
+                }
+                if ($AcceptEula -and $launch.role -eq 'Server') {
+                    Set-Content -LiteralPath (Join-Path $launch.directory 'eula.txt') -Value 'eula=true' -Encoding ascii
+                }
                 $process = Start-Process -FilePath $launch.command[0] -ArgumentList $arguments -WorkingDirectory $launch.directory `
                     -WindowStyle Hidden -PassThru -RedirectStandardOutput "build/multiplayer-$RunId-$phase-$($launch.role).log" `
                     -RedirectStandardError "build/multiplayer-$RunId-$phase-$($launch.role)-stderr.log"

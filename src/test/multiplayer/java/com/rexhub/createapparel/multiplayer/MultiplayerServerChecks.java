@@ -2,6 +2,7 @@ package com.rexhub.createapparel.multiplayer;
 
 import com.mojang.logging.LogUtils;
 import com.rexhub.createapparel.CreateApparel;
+import com.rexhub.createapparel.chunks.ChunkPersistenceChecks;
 import com.rexhub.createapparel.apparel.ApparelCapabilities;
 import com.rexhub.createapparel.block.ClothingRackBlock;
 import com.rexhub.createapparel.block.LoomBlock;
@@ -47,6 +48,7 @@ public final class MultiplayerServerChecks {
     private static long started;
     private static boolean done;
     private static ServerPlayer deadPlayer;
+    private static ItemStack savedShirt;
 
     private MultiplayerServerChecks() { }
 
@@ -88,9 +90,22 @@ public final class MultiplayerServerChecks {
                         publish(server, 20, "restart", true);
                     } else {
                         createFixture(server);
+                        var commands = server.getCommands();
+                        for (var part : com.rexhub.createapparel.apparel.ArmorVisibilitySlot.values()) {
+                            for (boolean visible : new boolean[]{true, false}) {
+                                int targets = commands.getDispatcher().execute(
+                                        "createapparel body @a armorVisibility " + part.key() + " " + visible, server.createCommandSourceStack());
+                                MultiplayerProbe.require(targets == 2 && part.visible(apparel(a).armorVisibility()) == visible
+                                        && part.visible(apparel(b).armorVisibility()) == visible, "Armor command before equip");
+                            }
+                        }
+                        commands.performPrefixedCommand(server.createCommandSourceStack(), "createapparel body @a armorVisibility helmet true");
                         near(a, level, 0); near(b, level, 1);
                         for (var player : new ServerPlayer[]{a, b}) {
-                            player.setGameMode(GameType.CREATIVE);
+                            player.setGameMode(player == a ? GameType.SURVIVAL : GameType.CREATIVE);
+                            player.setItemSlot(net.minecraft.world.entity.EquipmentSlot.HEAD, new ItemStack(net.minecraft.world.item.Items.IRON_HELMET));
+                            player.setItemSlot(net.minecraft.world.entity.EquipmentSlot.CHEST, new ItemStack(net.minecraft.world.item.Items.IRON_CHESTPLATE));
+                            player.setItemSlot(net.minecraft.world.entity.EquipmentSlot.LEGS, new ItemStack(net.minecraft.world.item.Items.IRON_LEGGINGS));
                             player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ModItems.SMART_PHONE.get()));
                             var shirt = new ItemStack(ModItems.SHIRT_LONGSLEEVES.get());
                             new com.rexhub.createapparel.garment.GarmentData(
@@ -98,6 +113,10 @@ public final class MultiplayerServerChecks {
                                     player == a ? com.rexhub.createapparel.material.FabricColor.RED : com.rexhub.createapparel.material.FabricColor.BLUE,
                                     java.util.Optional.empty(), java.util.Optional.empty()).write(shirt);
                             apparel(player).setStackInSlot(GarmentSlot.TOP.ordinal(), shirt);
+                            if (player == b) {
+                                apparel(player).setChestProfile(com.rexhub.createapparel.apparel.ChestProfile.BUST);
+                                apparel(player).setSkinTone(com.rexhub.createapparel.apparel.SkinTone.FAIR);
+                            }
                             player.setRespawnPosition(Level.OVERWORLD, BASE.offset(0, 1, -2), 0, true, false);
                         }
                         stage = -1; elapsed = 0;
@@ -109,6 +128,29 @@ public final class MultiplayerServerChecks {
                 }
                 case 1 -> {
                     if (!acknowledged()) return;
+                    if (apparel(a).armorVisibility() != 3 || apparel(b).armorVisibility() != 9) return;
+                    publish(server, 11, "armor-buttons", true);
+                }
+                case 11 -> {
+                    if (!acknowledged()) return;
+                    savedShirt = apparel(a).extractItem(GarmentSlot.TOP.ordinal(), 1, false);
+                    a.getInventory().setItem(10, savedShirt.copy());
+                    apparel(a).setForceSkin(true);
+                    publish(server, 12, "inventory-only", true);
+                }
+                case 12 -> {
+                    if (!acknowledged()) return;
+                    apparel(a).setForceSkin(false);
+                    apparel(a).setStackInSlot(GarmentSlot.FACE.ordinal(), new ItemStack(ModItems.GLASSES.get()));
+                    publish(server, 13, "glasses-only", true);
+                }
+                case 13 -> {
+                    if (!acknowledged()) return;
+                    a.getInventory().setItem(10, ItemStack.EMPTY);
+                    apparel(a).setStackInSlot(GarmentSlot.TOP.ordinal(), savedShirt);
+                    apparel(a).setStackInSlot(GarmentSlot.FACE.ordinal(), ItemStack.EMPTY);
+                    MultiplayerProbe.require(apparel(a).armorVisibility() == 3, "Re-equipping preserves preferences");
+                    a.setGameMode(GameType.CREATIVE);
                     var wardrobe = (WardrobeBlockEntity) level.getBlockEntity(WARDROBE);
                     a.openMenu(Objects.requireNonNull(wardrobe), WARDROBE);
                     b.openMenu(wardrobe, WARDROBE);
@@ -123,6 +165,27 @@ public final class MultiplayerServerChecks {
                 }
                 case 3 -> {
                     if (!acknowledged()) return;
+                    var display=(Mannequin) Objects.requireNonNull(level.getEntity(MANNEQUIN));
+                    a.teleportTo(level,BASE.getX()+4.5,BASE.getY()+1,BASE.getZ()+4.5,0,0);
+                    b.teleportTo(level,BASE.getX()-5.5,BASE.getY()+1,BASE.getZ()-5.5,0,0);
+                    a.openMenu(new net.minecraft.world.SimpleMenuProvider(
+                            (id, inventory, viewer) -> new com.rexhub.createapparel.menu.MannequinMenu(id,inventory,display),
+                            display.getDisplayName()), buffer -> buffer.writeVarInt(display.getId()));
+                    publish(server,41,"stand-normal",true);
+                }
+                case 41,42 -> {
+                    if (!acknowledged()) return;
+                    var display=(Mannequin) Objects.requireNonNull(level.getEntity(MANNEQUIN));
+                    var style=display.mannequinState().loadout().styleState(GarmentSlot.TOP);
+                    var expected=stage==41?"rolled":"normal";
+                    if(!expected.equals(style.styles().getOrDefault("sleeves","normal"))) return;
+                    publish(server,stage+1,"stand-"+expected,true);
+                }
+                case 43 -> {
+                    if(!acknowledged()) return;
+                    a.closeContainer();
+                    near(a,level,0);
+                    near(b,level,1);
                     var hanger = (WallHangerBlockEntity) level.getBlockEntity(HANGER);
                     Objects.requireNonNull(hanger).take(a);
                     MultiplayerProbe.require(hanger.insert(new ItemStack(ModItems.PULLOVER_HOODIE.get()), false), "Replace hanger garment");
@@ -141,12 +204,16 @@ public final class MultiplayerServerChecks {
                     if (!acknowledged()) return;
                     deadPlayer = a;
                     a.setGameMode(GameType.SURVIVAL);
+                    b.setGameMode(GameType.SURVIVAL);
                     a.kill();
+                    b.kill();
                     publish(server, 5, "death-respawn", true);
                 }
                 case 5 -> {
                     if (!acknowledged() || a.isDeadOrDying() || a == deadPlayer) return;
                     a.setGameMode(GameType.CREATIVE);
+                    b.setGameMode(GameType.CREATIVE);
+                    MultiplayerProbe.require(apparel(a).armProfile() != apparel(b).armProfile(), "Exercise both arm profiles");
                     var nether = Objects.requireNonNull(server.getLevel(Level.NETHER));
                     for (var pos : BlockPos.betweenClosed(0, 79, 0, 4, 79, 4)) nether.setBlockAndUpdate(pos, Blocks.STONE.defaultBlockState());
                     a.teleportTo(nether, 2.5, 80, 2.5, 0, 0);
@@ -170,6 +237,7 @@ public final class MultiplayerServerChecks {
                 }
                 case 9 -> {
                     if (level.getEntity(CITIZEN) == null || level.getEntity(MANNEQUIN) == null) return;
+                    ChunkPersistenceChecks.place(level, BASE);
                     publish(server, 10, "chunk-reload", true);
                 }
                 case 10 -> {
@@ -180,7 +248,11 @@ public final class MultiplayerServerChecks {
                     server.saveEverything(false, true, true);
                     publish(server, 30, "finish", true);
                 }
-                case 20 -> { if (acknowledged()) publish(server, 30, "finish", true); }
+                case 20 -> {
+                    if (!acknowledged()) return;
+                    ChunkPersistenceChecks.verify();
+                    publish(server, 30, "finish", true);
+                }
                 default -> throw new AssertionError("Unknown stage " + stage);
             }
         } catch (Throwable failure) {
@@ -232,6 +304,7 @@ public final class MultiplayerServerChecks {
         mannequin.setUUID(MANNEQUIN);
         mannequin.moveTo(BASE.getX() + 4.5, BASE.getY() + 1, BASE.getZ() + 6.5, 180, 0);
         mannequin.mannequinState().loadout().setStackInSlot(GarmentSlot.TOP.ordinal(), new ItemStack(ModItems.SHIRT_LONGSLEEVES.get()));
+        mannequin.mannequinState().loadout().setStackInSlot(GarmentSlot.BOTTOM.ordinal(), new ItemStack(ModItems.DENIM_PANTS.get()));
         MultiplayerProbe.require(level.addFreshEntity(mannequin), "Mannequin spawn");
         var manager = CitizenRouteManager.get(level);
         UUID previous = null;
@@ -280,7 +353,14 @@ public final class MultiplayerServerChecks {
         var players = new ListTag();
         for (var player : server.getPlayerList().getPlayers().stream().sorted(java.util.Comparator.comparing(ServerPlayer::getScoreboardName)).toList()) {
             var tag = new CompoundTag(); tag.putUUID("Id", player.getUUID()); tag.putString("Dimension", player.level().dimension().location().toString());
-            tag.put("Top", apparel(player).getStack(GarmentSlot.TOP).save(com.rexhub.createapparel.TestRegistries.lookup()));
+            tag.put("Top", apparel(player).getStack(GarmentSlot.TOP).saveOptional(player.registryAccess()));
+            tag.putInt("Armor", apparel(player).armorVisibility());
+            var inventory = apparel(player);
+            MultiplayerProbe.require(inventory.armProfile() == com.rexhub.createapparel.apparel.ArmProfile.defaultFor(player),
+                    "Arm profile no longer matches login profile");
+            tag.putString("Arms", inventory.armProfile().name());
+            tag.putString("Chest", inventory.chestProfile().name());
+            tag.putString("Tone", inventory.skinTone().name());
             tag.putString("Sleeves", stage == 2 ? "rolled" : apparel(player).styleState(GarmentSlot.TOP).styles().getOrDefault("sleeves", ""));
             players.add(tag);
         }

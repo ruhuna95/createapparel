@@ -18,7 +18,9 @@ class ClothingRackRendererStateTest {
         for (var forbidden : new String[]{"rack.isSlotUsable", "connected(", "getChunk(", "level.getBlockState(", "wallAnchored("})
             assertFalse(source.contains(forbidden), "Rendering must not query world connections: " + forbidden);
         assertTrue(source.contains("mount.isSlotUsable(leftConnected, rightConnected, slot)"));
-        assertEquals(3, source.split("usable\\[slot\\]", -1).length - 1,
-                "One usability calculation, reused by hanger and garment loops");
+        assertFalse(source.contains("renderHanger("));
+        assertFalse(source.contains("tesselateBlock("));
+        assertEquals(1, source.split("rack.display\\(\\).sample\\(", -1).length - 1);
+        assertTrue(source.indexOf("rack.display().sample(") < source.indexOf("for (int slot"));
     }
 }

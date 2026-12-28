@@ -29,6 +29,290 @@ class SkirtBodyEdgeGeometryTest {
         return player;
     }
 
+    private static net.minecraft.client.model.PlayerModel<?> aiming() {
+        var player = DualEnvelopeDeformerTest.player();
+        player.body.setPos(.0005F, .4862F, -1.4438F);
+        player.body.setRotation(.2327F, .7733F, .1202F);
+        player.rightLeg.setPos(-2.0235F, 12.0093F, 2.0574F);
+        player.rightLeg.setRotation(.3065F, .0720F, .0378F);
+        player.leftLeg.setPos(2.225F, 12, -2.7195F);
+        player.leftLeg.setRotation(-.0833F, -.0036F, -.0435F);
+        return player;
+    }
+
+    private static Vector3f panelPoint(DualEnvelopeDeformer.Pose pose, float x, float y, float z) {
+        var g = pose.geometry();
+        float t = (g.top() - y) / (g.top() - g.bottom());
+        var result = new Vector3f();
+        pose.shift(mix(g.boundary(0, t, true), g.boundary(1, t, true), x), y,
+                mix(g.boundary(0, t, false), g.boundary(2, t, false), z), result);
+        return result;
+    }
+
+    @Test
+    void offsetHipsKeepBothLegPanelsStraightFromTheirOwnTopEdgesToTheHem() throws Exception {
+        var player = aiming();
+        var legs = new LegEnvelopeGeometry(player);
+        var bodyInverse = new Matrix4f().translation(player.body.x, player.body.y, player.body.z)
+                .rotateZYX(player.body.zRot, player.body.yRot, player.body.xRot).invert();
+        var transforms = new Matrix4f[2];
+        for (int side = 0; side < 2; side++) {
+            var leg = side == 0 ? player.rightLeg : player.leftLeg;
+            transforms[side] = new Matrix4f(bodyInverse).translate(leg.x, leg.y, leg.z)
+                    .rotateZYX(leg.zRot, leg.yRot, leg.xRot);
+        }
+        var models = new java.util.ArrayList<>(MODELS);
+        models.add("a_line_dress/knee/torso");
+        for (String name : models) {
+            var motion = DualEnvelopeDeformerTest.part(name).legEnvelope().orElseThrow();
+            var g = motion.geometry();
+            for (int lod = 0; lod <= 2; lod++) {
+                var pose = new DualEnvelopeDeformer.Pose(g, legs, motion.clearance(), true, lod);
+                assertTrue(pose.usesBodyEdges(), name);
+                var positions = new float[pose.mesh().positionCount() * 3];
+                pose.positions(positions, new Vector3f());
+                int index = 0;
+                for (var quad : pose.quads()) for (Vec3 point : quad.points()) {
+                    int offset = pose.mesh().positionIndex(index++) * 3;
+                    var actual = new Vector3f(positions[offset], positions[offset + 1], positions[offset + 2]);
+                    var expected = new Vector3f();
+                    pose.shift(point, expected);
+                    assertTrue(actual.isFinite() && expected.equals(actual, .00001F), name);
+                }
+                for (float x : new float[]{0, .375F, .5F, .625F, 1}) for (float z : new float[]{0, .5F, 1}) {
+                    var waist = panelPoint(pose, x, g.top(), z);
+                    var rim = panelPoint(pose, x, 12, z);
+                    var hem = panelPoint(pose, x, g.bottom(), z);
+                    assertTrue(rim.y > hem.y, name);
+                    if (x == 0 || x == 1) {
+                        var transform = transforms[(int) x];
+                        var pivot = transform.transformPosition(new Vector3f(x == 0 ? -.1F : .1F, 0, 0));
+                        var axis = transform.transformDirection(new Vector3f(0, 1, 0)).normalize();
+                        pivot.y = 24 - pivot.y;
+                        axis.y = -axis.y;
+                        assertEquals(pivot.dot(axis) - motion.clearance(), rim.dot(axis), .00002F, name);
+                        var lateral = transform.transformDirection(new Vector3f(1, 0, 0)).normalize();
+                        var depth = transform.transformDirection(new Vector3f(0, 0, 1)).normalize();
+                        lateral.y = -lateral.y;
+                        depth.y = -depth.y;
+                        for (float y : new float[]{12, g.bottom()}) {
+                            var outer = panelPoint(pose, x, y, z);
+                            var inside = panelPoint(pose, x == 0 ? .375F : .625F, y, z);
+                            var edge = panelPoint(pose, x, y, 1).sub(panelPoint(pose, x, y, 0)).normalize();
+                            assertTrue(depth.equals(edge, .00002F), name + " leg depth axis");
+                            inside.sub(outer).normalize().mul(x == 0 ? 1 : -1);
+                            assertTrue(lateral.equals(inside, .00002F), name + " leg width axis");
+                        }
+                        float rise = Math.max(0, (12 - pivot.y) * axis.y);
+                        assertEquals(12 - g.bottom() + rise, hem.dot(axis) - pivot.dot(axis), .00003F, name);
+                    }
+                    for (float t : new float[]{.125F, .5F, .75F}) {
+                        var bodyEdge = new Vector3f(waist.x, 12, waist.z);
+                        float split = (g.top() + 12) * .5F;
+                        var upper = panelPoint(pose, x, mix(g.top(), split, t), z);
+                        var joint = panelPoint(pose, x, mix(split, 12, t), z);
+                        var lower = panelPoint(pose, x, mix(12, g.bottom(), t), z);
+                        assertTrue(new Vector3f(waist).lerp(bodyEdge, t).equals(upper, .00002F), name);
+                        assertTrue(bodyEdge.lerp(rim, t).equals(joint, .00002F), name);
+                        assertTrue(new Vector3f(rim).lerp(hem, t).equals(lower, .00002F), name);
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    void rotationAloneTurnsEachFaceAndClosesTheExposedTopAtEveryLod() throws Exception {
+        var player = DualEnvelopeDeformerTest.player();
+        player.body.yRot = .55F;
+        player.leftLeg.yRot = -.35F;
+        player.rightLeg.yRot = .7F;
+        var legs = new LegEnvelopeGeometry(player);
+        for (String name : MODELS) for (int lod = 0; lod < 3; lod++) {
+            var motion = DualEnvelopeDeformerTest.part(name).legEnvelope().orElseThrow();
+            var g = motion.geometry();
+            var pose = new DualEnvelopeDeformer.Pose(g, legs, motion.clearance(), true, lod);
+            var caps = pose.quads().stream().filter(q -> q.panel().equals("leg_top")).toList();
+            assertEquals(2, caps.size(), name);
+            var again = new DualEnvelopeDeformer.Pose(g, legs, motion.clearance(), true, lod);
+            assertSame(pose.mesh(), again.mesh());
+            for (int side = 0; side < 2; side++) {
+                var leg = side == 0 ? player.rightLeg : player.leftLeg;
+                var transform = new Matrix4f().rotateY(-player.body.yRot)
+                        .translate(leg.x, leg.y, leg.z).rotateY(leg.yRot).invert();
+                var p = new Vector3f();
+                for (int i = 0; i < 4; i++) {
+                    pose.shift(caps.get(side).points().get(i), p);
+                    transform.transformPosition(p.set(p.x, 24 - p.y, p.z));
+                    p.x += side == 0 ? .1F : -.1F;
+                    assertEquals(-motion.clearance(), p.y, .00002F, name);
+                    assertTrue(i < 2 ? p.x <= -1.9999F : p.x >= 1.9999F, name);
+                    assertTrue(i == 0 || i == 3 ? p.z < -2 : p.z > 2, name);
+                }
+            }
+        }
+    }
+
+    @Test
+    void frontAndBackTravelWithTheLegEvenWhenItStartsAboveTheWaist() throws Exception {
+        var motion = DualEnvelopeDeformerTest.part("tight_skirt_knee/torso").legEnvelope().orElseThrow();
+        var g = motion.geometry();
+        for (float pitch : new float[]{-.7F, 0, .7F}) for (float rise : new float[]{.25F, 1.5F, 3}) {
+            var player = DualEnvelopeDeformerTest.player();
+            player.leftLeg.y = player.rightLeg.y = 12 - rise;
+            player.rightLeg.xRot = pitch;
+            player.leftLeg.xRot = -pitch;
+            var pose = new DualEnvelopeDeformer.Pose(g, new LegEnvelopeGeometry(player), motion.clearance(), true);
+            for (int side = 0; side < 2; side++) {
+                float angle = side == 0 ? pitch : -pitch;
+                float cos = (float) Math.cos(angle), sin = (float) Math.sin(angle);
+                var front = panelPoint(pose, side, 12, 0);
+                var back = panelPoint(pose, side, 12, 1);
+                float top = -(12 + rise) * cos;
+                assertTrue(-front.y * cos + front.z * sin <= top + .00002F);
+                assertTrue(-back.y * cos + back.z * sin <= top + .00002F);
+                for (int z = 0; z <= 1; z++) {
+                    var start = z == 0 ? front : back;
+                    var end = panelPoint(pose, side, g.bottom(), z);
+                    float length = 12 - g.bottom() + rise * cos + top - (start.z * sin - start.y * cos);
+                    float flare = g.boundary(2 * z, 1, false) - g.boundary(2 * z, 0, false);
+                    assertEquals(sin * length + cos * flare, end.z - start.z, .00002F);
+                    assertEquals(-cos * length + sin * flare, end.y - start.y, .00002F);
+                    if (pitch == 0) {
+                        assertEquals(12 + rise + motion.clearance(), start.y, .00001F);
+                        assertEquals(g.bottom(), end.y, .00001F);
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    void loweringTheTorsoAndRaisingBothLegsGiveTheSameLocalPanels() throws Exception {
+        var motion = DualEnvelopeDeformerTest.part("a_line_skirt/torso").legEnvelope().orElseThrow();
+        var lowered = DualEnvelopeDeformerTest.player();
+        var raised = DualEnvelopeDeformerTest.player();
+        lowered.body.y = 2.5F;
+        raised.leftLeg.y = raised.rightLeg.y = 9.5F;
+        raised.leftLeg.xRot = lowered.leftLeg.xRot = -.55F;
+        raised.rightLeg.xRot = lowered.rightLeg.xRot = .35F;
+        var a = new DualEnvelopeDeformer.Pose(motion.geometry(), new LegEnvelopeGeometry(lowered), motion.clearance(), true);
+        var b = new DualEnvelopeDeformer.Pose(motion.geometry(), new LegEnvelopeGeometry(raised), motion.clearance(), true);
+        assertTrue(a.usesBodyEdges() && b.usesBodyEdges());
+        var pointsA = new float[a.mesh().positionCount() * 3];
+        var pointsB = new float[b.mesh().positionCount() * 3];
+        a.positions(pointsA, new Vector3f());
+        b.positions(pointsB, new Vector3f());
+        assertArrayEquals(pointsA, pointsB, .00002F);
+    }
+
+    @Test
+    void bridgeCoversThighsCrossingTheTorsoCenterWhileCrouchWalking() throws Exception {
+        var player = DualEnvelopeDeformerTest.player();
+        player.body.setPos(0, .1878F, -1.7635F);
+        player.body.setRotation(.2501F, .7767F, .0875F);
+        player.rightLeg.setPos(-2.02F, 10.0527F, .2387F);
+        player.rightLeg.setRotation(-.1496F, .0782F, -.0215F);
+        player.leftLeg.setPos(2.23F, 11.3312F, -.6309F);
+        player.leftLeg.setRotation(.5942F, .0217F, -.0378F);
+        var legs = new LegEnvelopeGeometry(player);
+        var motion = DualEnvelopeDeformerTest.part("a_line_skirt/torso").legEnvelope().orElseThrow();
+        var g = motion.geometry();
+        var pose = new DualEnvelopeDeformer.Pose(g, legs, motion.clearance(), true);
+        for (int side = 0; side < 2; side++) {
+            float x = side == 0 ? .375F : .625F;
+            var edge = new Vector3f();
+            for (float y = 12; y >= g.bottom(); y -= .25F) {
+                for (int z = 0; z <= 1; z++) {
+                    legs.legPoint(side, side == 0 ? 2 : -2, 12 - y, z == 0 ? -2 : 2, edge);
+                    var bridge = panelPoint(pose, x, y, z);
+                    var normal = new Vector3f();
+                    legs.legPoint(side, side == 0 ? 2 : -2, 12 - y, 0, normal);
+                    normal.sub(edge).normalize();
+                    assertTrue(bridge.sub(edge).dot(normal) < 0, "Exposed thigh at " + edge);
+                }
+            }
+        }
+    }
+
+    @Test
+    void movingOneLegOnlyChangesItsPanelAndTheBridge() throws Exception {
+        var motion = DualEnvelopeDeformerTest.part("a_line_skirt/torso").legEnvelope().orElseThrow();
+        for (int moving = 0; moving < 2; moving++) {
+            var player = DualEnvelopeDeformerTest.player();
+            var leg = moving == 0 ? player.rightLeg : player.leftLeg;
+            leg.z = -.25F;
+            var before = new DualEnvelopeDeformer.Pose(motion.geometry(), new LegEnvelopeGeometry(player),
+                    motion.clearance(), true);
+            leg.y -= 1;
+            leg.z = -2;
+            leg.xRot = -.5F;
+            var after = new DualEnvelopeDeformer.Pose(motion.geometry(), new LegEnvelopeGeometry(player),
+                    motion.clearance(), true);
+            float hem = motion.geometry().bottom();
+            assertTrue(panelPoint(after, moving, hem, 0).z < panelPoint(before, moving, hem, 0).z - 1);
+            assertTrue(panelPoint(after, .5F, hem, 0).z < panelPoint(before, .5F, hem, 0).z - 1);
+            for (float y : new float[]{13, 12, 10, hem}) for (float z : new float[]{0, .5F, 1}) {
+                assertEquals(panelPoint(before, 1 - moving, y, z), panelPoint(after, 1 - moving, y, z));
+                var middle = panelPoint(after, .375F, y, z).lerp(panelPoint(after, .625F, y, z), .5F);
+                assertTrue(middle.equals(panelPoint(after, .5F, y, z), .00002F));
+            }
+            leg.setPos(moving == 0 ? -1.9F : 1.9F, 12, 0);
+            leg.xRot = 0;
+            var rest = new DualEnvelopeDeformer.Pose(motion.geometry(), new LegEnvelopeGeometry(player),
+                    motion.clearance(), true);
+            assertFalse(rest.usesBodyEdges());
+            assertFalse(rest.changed());
+        }
+    }
+
+    @Test
+    void raisedLegCrossingTheWaistStaysInsideTheMainPanelAndCoat() throws Exception {
+        var player = DualEnvelopeDeformerTest.player();
+        player.body.setPos(-.1597F, -.9297F, -1);
+        player.body.setRotation(.144F, .0774F, .0172F);
+        player.rightLeg.setPos(-2.0207F, 10.4062F, 2.6127F);
+        player.rightLeg.setRotation(.7045F, .0497F, -.0014F);
+        player.leftLeg.setPos(1.9395F, 9.9101F, -1.739F);
+        player.leftLeg.setRotation(-.4769F, -.0156F, -.0148F);
+        var legs = new LegEnvelopeGeometry(player);
+        var skirt = DualEnvelopeDeformerTest.part("a_line_skirt/torso").legEnvelope().orElseThrow();
+        var coat = DualEnvelopeDeformerTest.part("coat/trench/torso").legEnvelope().orElseThrow();
+        var inner = new DualEnvelopeDeformer.Pose(skirt.geometry(), legs, skirt.clearance(), true);
+        var outer = new DualEnvelopeDeformer.Pose(coat.geometry(), legs, coat.clearance());
+        outer.enclose(inner, .05F);
+        for (int side = 0; side < 2; side++) {
+            var lateral = new Vector3f();
+            var depth = new Vector3f();
+            var pivot = new Vector3f();
+            legs.legPoint(side, 0, 0, 0, pivot);
+            legs.legPoint(side, 1, 0, 0, lateral);
+            legs.legPoint(side, 0, 0, 1, depth);
+            lateral.sub(pivot).normalize();
+            depth.sub(pivot).normalize();
+            float sign = side == 0 ? -1 : 1;
+            for (float y = 12; y >= Math.max(skirt.geometry().bottom(), coat.geometry().bottom()); y -= .25F) {
+                var min = panelPoint(inner, side, y, 0);
+                var max = panelPoint(inner, side, y, 1);
+                var outerMin = panelPoint(outer, side, y, 0);
+                var outerMax = panelPoint(outer, side, y, 1);
+                assertTrue(sign * outerMin.dot(lateral) > sign * min.dot(lateral));
+                assertTrue(outerMin.dot(depth) < min.dot(depth) && outerMax.dot(depth) > max.dot(depth));
+                for (int i = 0; i < 4; i++) {
+                    var corner = new Vector3f();
+                    legs.legPoint(side, (i & 1) == 0 ? -2 : 2, 0, i < 2 ? -2 : 2, corner);
+                    assertTrue(sign * min.dot(lateral) > sign * corner.dot(lateral));
+                    assertTrue(min.dot(depth) < corner.dot(depth) && max.dot(depth) > corner.dot(depth));
+                }
+            }
+            for (float z : new float[]{-1.95F, 0, 1.95F}) {
+                var p = new Vector3f(sign * 4, 12, z);
+                float outside = sideOuter(inner, side, p);
+                assertTrue(sign * outside > 4, "Exposed torso bottom at " + p + " x=" + outside);
+            }
+        }
+    }
+
     @Test
     void rearStartsAtTheTorsoEdgeAndFrontStartsAtEachPosedLegEdge() throws Exception {
         for (String name : MODELS) {
@@ -81,7 +365,7 @@ class SkirtBodyEdgeGeometryTest {
     }
 
     @Test
-    void everyHemMeridianKeepsItsTotalLengthIncludingTheConnection() throws Exception {
+    void crouchingKeepsTheUntwistedLengthAndStraightPanelsAfterTheConnection() throws Exception {
         for (String name : MODELS) for (float pitch : new float[]{-.7F, 0, .7F}) for (float yaw : new float[]{0, -.25F, .25F}) {
             var player = crouching();
             player.rightLeg.xRot = pitch;
@@ -101,9 +385,14 @@ class SkirtBodyEdgeGeometryTest {
                 pose.shift(mix(g.boundary(0, cut, true), g.boundary(1, cut, true), x), 12,
                         mix(g.boundary(0, cut, false), g.boundary(2, cut, false), z), root);
                 pose.shift(hemX, g.bottom(), hemZ, hem);
-                assertEquals(waist.distance(hemX, g.bottom(), hemZ), waist.distance(root) + root.distance(hem), .00002F, name);
+                if (yaw == 0) {
+                    assertEquals(waist.distance(hemX, g.bottom(), hemZ), waist.distance(root) + root.distance(hem), .00002F, name);
+                } else {
+                    var edge = panelPoint(pose, x, (g.top() + 12) * .5F, z);
+                    assertTrue(edge.equals(new Vector3f(waist.x, 12, waist.z), .00002F), name);
+                }
                 assertTrue(root.distance(hem) > 0, name + " collapsed main panel");
-                float remaining = waist.distance(hemX, g.bottom(), hemZ) - waist.distance(root);
+                float remaining = root.distance(hem);
                 var point = new Vector3f();
                 for (float progress : new float[]{.0001F, .125F, .5F}) {
                     float ring = mix(cut, 1, progress);
@@ -170,6 +459,10 @@ class SkirtBodyEdgeGeometryTest {
     }
 
     static float sideOuter(DualEnvelopeDeformer.Pose pose, int side, Vector3f p) {
+        return sideOuter(pose, side, p, new Matrix4f());
+    }
+
+    private static float sideOuter(DualEnvelopeDeformer.Pose pose, int side, Vector3f p, Matrix4f space) {
         float outer = Float.NaN;
         var a = new Vector3f(); var b = new Vector3f(); var c = new Vector3f();
         for (var quad : pose.quads()) {
@@ -178,6 +471,9 @@ class SkirtBodyEdgeGeometryTest {
                 pose.shift(quad.points().get(indices[0]), a);
                 pose.shift(quad.points().get(indices[1]), b);
                 pose.shift(quad.points().get(indices[2]), c);
+                space.transformPosition(a);
+                space.transformPosition(b);
+                space.transformPosition(c);
                 float denominator = (b.z - c.z) * (a.y - c.y) + (c.y - b.y) * (a.z - c.z);
                 if (Math.abs(denominator) < 1e-8F) continue;
                 float u = ((b.z - c.z) * (p.y - c.y) + (c.y - b.y) * (p.z - c.z)) / denominator;
@@ -272,42 +568,39 @@ class SkirtBodyEdgeGeometryTest {
     }
 
     @Test
-    void sittingKeepsTheVerifiedEnvelopeInsteadOfOpeningGapsBelowTheTorsoEdge() throws Exception {
-        int candidateGaps = 0;
+    void sittingKeepsTheRearHemAlongBothThighsAndCoversTheirSides() throws Exception {
         for (String name : MODELS) {
             var player = DualEnvelopeDeformerTest.player();
-            player.riding = true;
-            player.leftLeg.xRot = player.rightLeg.xRot = -1.4137167F;
-            player.leftLeg.yRot = -.31415927F;
-            player.rightLeg.yRot = .31415927F;
-            player.leftLeg.zRot = -.07853982F;
-            player.rightLeg.zRot = .07853982F;
+            player.leftLeg.setRotation(-1.4137167F, -.31415927F, -.07853982F);
+            player.rightLeg.setRotation(-1.4137167F, .31415927F, .07853982F);
             var motion = DualEnvelopeDeformerTest.part(name).legEnvelope().orElseThrow();
-            var reference = new DualEnvelopeDeformer.Pose(motion.geometry(), new LegEnvelopeGeometry(player), motion.clearance());
-            var seated = new DualEnvelopeDeformer.Pose(motion.geometry(), new LegEnvelopeGeometry(player), motion.clearance(), true);
-            assertFalse(seated.usesBodyEdges(), name);
-            var a = new Vector3f(); var b = new Vector3f();
-            for (var quad : seated.quads()) for (Vec3 p : quad.points()) {
-                reference.shift(p, a); seated.shift(p, b);
-                assertEquals(a, b, name + " seating regression");
-            }
-            player.crouching = true;
-            player.riding = false;
-            var candidate = new DualEnvelopeDeformer.Pose(motion.geometry(), new LegEnvelopeGeometry(player), motion.clearance(), true);
-            for (int side = 0; side < 2; side++) {
-                var leg = side == 0 ? player.rightLeg : player.leftLeg;
-                var matrix = new Matrix4f().translation(leg.x, leg.y, leg.z).rotateZYX(leg.zRot, leg.yRot, leg.xRot);
-                for (float z : new float[]{-1.8F, 0, 1.8F}) for (float along = .5F; along < 6; along += .5F) {
-                    var p = matrix.transformPosition(new Vector3f(side == 0 ? -1.95F : 1.95F, along, z));
-                    p.y = 24 - p.y;
-                    float before = sideOuter(reference, side, p);
-                    if (!Float.isFinite(before) || (side == 0 ? before > p.x : before < p.x)) continue;
-                    float after = sideOuter(candidate, side, p);
-                    if (!Float.isFinite(after) || (side == 0 ? after > p.x : after < p.x)) candidateGaps++;
+            var g = motion.geometry();
+            for (boolean riding : new boolean[]{false, true}) {
+                player.riding = riding;
+                var legs = new LegEnvelopeGeometry(player);
+                var seated = new DualEnvelopeDeformer.Pose(g, legs, motion.clearance(), true);
+                assertTrue(seated.usesBodyEdges(), name);
+                for (int side = 0; side < 2; side++) {
+                    var axis = new Vector3f();
+                    legs.axis(side, axis);
+                    var rear = panelPoint(seated, side, g.bottom(), 1).sub(panelPoint(seated, side, 12, 1));
+                    assertTrue(rear.z < -Math.abs(rear.y), name + " drooping rear " + rear);
+                    assertTrue(rear.dot(axis) >= 12 - g.bottom() - .0001F, name);
+                    // A body-X ray can leave a flared skirt through the hem before it hits the side.
+                    var leg = side == 0 ? player.rightLeg : player.leftLeg;
+                    var legSpace = new Matrix4f().translation(leg.x, leg.y, leg.z)
+                            .rotateZYX(leg.zRot, leg.yRot, leg.xRot).invert()
+                            .scale(1, -1, 1).translate(0, -24, 0);
+                    for (float z : new float[]{-2, 0, 2}) {
+                        for (float along = 0; along < 12 - g.bottom(); along += .5F) {
+                            var p = new Vector3f(side == 0 ? -2.1F : 2.1F, along, z);
+                            float outside = sideOuter(seated, side, p, legSpace);
+                            assertTrue(side == 0 ? outside < p.x : outside > p.x, name + " thigh at " + p + " outer=" + outside);
+                        }
+                    }
                 }
             }
         }
-        assertTrue(candidateGaps > 0, "The torso-edge candidate must not replace a seating envelope that covers these points");
     }
 
     @Test

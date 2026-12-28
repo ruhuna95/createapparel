@@ -11,8 +11,12 @@ import java.util.List;
 import java.util.Properties;
 
 final class RenderReferenceChecks {
-    private static final String MODE = System.getProperty("apparel.gaugeTest.renderReference", "off");
-    private static final Path FILE = Path.of(System.getProperty("apparel.gaugeTest.projectDir"), "build", "citizen-render-reference.properties");
+    private static final String REQUEST = System.getProperty("apparel.gaugeTest.renderReference", "off");
+    static final boolean PHASE3 = REQUEST.equals("phase3");
+    private static final boolean EMBEDDIUM = net.neoforged.fml.ModList.get().isLoaded("embeddium");
+    private static final String MODE = PHASE3 ? "compare" : REQUEST;
+    private static final Path FILE = Path.of(System.getProperty("apparel.gaugeTest.projectDir"), "build",
+            EMBEDDIUM ? "performance/phase4/qa/embeddium.properties" : "citizen-render-reference.properties");
     private static final Properties REFERENCES = new Properties();
     private static final HashSet<String> CHECKED = new HashSet<>();
     private static boolean loaded;
@@ -22,7 +26,13 @@ final class RenderReferenceChecks {
         if (MODE.equals("off")) return;
         if (!MODE.equals("record") && !MODE.equals("compare")) throw new IllegalArgumentException("Invalid render reference mode");
         if (!loaded) {
-            if (MODE.equals("compare")) try (var input = Files.newInputStream(FILE)) { REFERENCES.load(input); }
+            if (PHASE3 && !EMBEDDIUM) {
+                var zip = FILE.getParent().getParent().resolve("docs-private/ai-context/performance/v0.2.0/vert2.zip");
+                try (var archive = new java.util.zip.ZipFile(zip.toFile());
+                     var input = archive.getInputStream(archive.getEntry("qa/before.properties"))) {
+                    REFERENCES.load(input);
+                }
+            } else if (MODE.equals("compare")) try (var input = Files.newInputStream(FILE)) { REFERENCES.load(input); }
             loaded = true;
         }
         var hash = MessageDigest.getInstance("SHA-256");

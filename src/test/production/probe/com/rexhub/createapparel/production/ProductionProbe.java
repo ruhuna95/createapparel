@@ -32,13 +32,13 @@ public final class ProductionProbe {
                 if (!armed) {
                     player.getInventory().selected = 0;
                     player.getInventory().setItem(0, new net.minecraft.world.item.ItemStack(com.rexhub.createapparel.init.ModItems.SMART_PHONE.get()));
-                    var reference = new com.rexhub.createapparel.fashion.PurchasedRegisterRef(java.util.UUID.randomUUID(),
+                    var reference = new com.rexhub.createapparel.fashion.PurchasedRegisterRef(java.util.UUID.randomUUID(), java.util.UUID.randomUUID(), 0,
                             player.level().dimension().location(), player.blockPosition());
                     com.rexhub.createapparel.fashion.RetailLinkSession.start(player, net.minecraft.world.InteractionHand.MAIN_HAND, reference);
                     require(reference.equals(com.rexhub.createapparel.fashion.RetailLinkSession.selected(player)), "Retail session was not armed");
                     player.connection.handleSetCarriedItem(new net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket(1));
                     player.connection.handleSetCarriedItem(new net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket(0));
-                    require(!player.getPersistentData().contains("ApparelRegisterLink"), "Retail Mixin failed before any player tick");
+                    require(!player.getPersistentData().contains("ApparelShopLink"), "Retail Mixin failed before any player tick");
                     com.rexhub.createapparel.fashion.RetailLinkSession.start(player, net.minecraft.world.InteractionHand.MAIN_HAND, reference);
                     var manual = net.minecraft.world.item.crafting.CraftingInput.of(1, 1,
                             java.util.List.of(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.PAPER)));
@@ -51,7 +51,7 @@ public final class ProductionProbe {
                 }
                 if (!Files.exists(ROOT.resolve("client-packet-sent")) || ++ticks < 40) return;
                 require(player.getInventory().selected == 0, "Carried slot packet round trip incomplete");
-                require(!player.getPersistentData().contains("ApparelRegisterLink"), "RetailCarriedSlotMixin did not clear link on real packets");
+                require(!player.getPersistentData().contains("ApparelShopLink"), "RetailCarriedSlotMixin did not clear link on real packets");
                 done = true;
                 mark("server-passed");
                 LogUtils.getLogger().info("PRODUCTION_SERVER_PROBE_PASSED");

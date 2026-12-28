@@ -18,6 +18,10 @@ public final class FashionJeiChecks implements IModPlugin {
 
     public static void checkCamera(PhotographyScreen screen) {
         checkHidden(screen);
+        var bags = runtime.getIngredientManager().getAllIngredients(mezz.jei.api.constants.VanillaTypes.ITEM_STACK)
+                .stream().filter(stack -> stack.getItem() instanceof com.rexhub.createapparel.commerce.ShoppingBags.Bag).toList();
+        if (bags.size() != 1 || !bags.get(0).is(com.rexhub.createapparel.commerce.ShoppingBags.ITEMS.get(16).get()))
+            throw new AssertionError("Expected one representative bag in JEI, got " + bags);
         checkPrinting();
     }
     public static void checkHidden(net.minecraft.client.gui.screens.Screen screen) {

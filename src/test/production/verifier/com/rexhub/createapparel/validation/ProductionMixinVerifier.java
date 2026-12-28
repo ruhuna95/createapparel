@@ -22,6 +22,7 @@ public final class ProductionMixinVerifier {
     private static final String INVOKER = "Lorg/spongepowered/asm/mixin/gen/Invoker;";
     private static final String INJECT = "Lorg/spongepowered/asm/mixin/injection/Inject;";
     private static final String REDIRECT = "Lorg/spongepowered/asm/mixin/injection/Redirect;";
+    private static final String MODIFY = "Lcom/llamalad7/mixinextras/injector/ModifyExpressionValue;";
     private static final String WRAP = "Lcom/llamalad7/mixinextras/injector/wrapoperation/WrapOperation;";
     private static final String CI = "Lorg/spongepowered/asm/mixin/injection/callback/CallbackInfo;";
     private static final String CIR = "Lorg/spongepowered/asm/mixin/injection/callback/CallbackInfoReturnable;";
@@ -143,7 +144,7 @@ public final class ProductionMixinVerifier {
                         require((method.access & Opcodes.ACC_STATIC) != 0 && Type.getReturnType(method.desc).getInternalName().equals(target.name), "Invalid constructor invoker: " + method.name);
                     } else sameStatic(method.access, actual.access, method.name);
                     checked++;
-                } else if (a.desc.equals(INJECT) || a.desc.equals(WRAP) || a.desc.equals(REDIRECT)) {
+                } else if (a.desc.equals(INJECT) || a.desc.equals(MODIFY) || a.desc.equals(WRAP) || a.desc.equals(REDIRECT)) {
                     require(!Boolean.FALSE.equals(value(a, "remap")) || Boolean.FALSE.equals(value(annotation(mixin.invisibleAnnotations, MIXIN), "remap")), "Unexpected injection remap override: " + method.name);
                     require(!(value(a, "require") instanceof Integer count) || count >= 1, "Injection bypasses failure: " + method.name);
                     require(list(a, "slice").isEmpty(), "Slice needs verifier support: " + method.name);
@@ -197,6 +198,12 @@ public final class ProductionMixinVerifier {
         int ordinal = value(at, "ordinal") instanceof Integer i ? i : -1;
         require(!hits.isEmpty() && (ordinal < 0 || ordinal < hits.size()), "Invocation not found in " + target.name + target.desc + ": " + reference);
         if (kind.equals(INJECT)) return;
+        if (kind.equals(MODIFY)) {
+            var result = Type.getReturnType(desc);
+            require(result != Type.VOID_TYPE && handler.desc.equals(Type.getMethodDescriptor(result, result)),
+                    "Wrong expression modifier descriptor: " + handler.name);
+            return;
+        }
         for (var hit : ordinal < 0 ? hits : List.of(hits.get(ordinal))) {
             var expected = new ArrayList<Type>();
             if (hit.getOpcode() != Opcodes.INVOKESTATIC) expected.add(Type.getObjectType(owner));

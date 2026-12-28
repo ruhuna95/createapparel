@@ -338,7 +338,12 @@ public final class CitizenPopulationRecoveryGameTests {
 
     @GameTest(template = "citizen_behavior", batch = "citizen_population_recovery")
     public static void districtDestinationPrefersStreetHeightOverAnUnreachableSafeRoof(GameTestHelper helper) {
-        room(helper); var home = gauge(helper, 18, 15, false); var citizen = citizen(helper, home, home.center(), CitizenBehaviorMode.STAND);
+        room(helper);
+        // Keep the entire radius in one density cell, independent of the GameTest world origin.
+        var origin = helper.absolutePos(new BlockPos(8, 1, 8));
+        var center = origin.offset(Math.floorMod(8 - origin.getX(), 16), 0, Math.floorMod(8 - origin.getZ(), 16));
+        var home = gauge(helper, helper.relativePos(center.north(3)), false);
+        var citizen = citizen(helper, home, home.center(), CitizenBehaviorMode.STAND);
         citizen.getRandom().setSeed(385047);
         for (int attempt = 0; attempt < 32; attempt++) {
             var point = DistrictDestinations.choose(helper.getLevel(), citizen, home);

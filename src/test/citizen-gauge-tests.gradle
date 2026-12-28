@@ -1,6 +1,6 @@
 sourceSets {
     gaugeTest {
-        java.setSrcDirs(['src/test/gauge/java'])
+        java.setSrcDirs(['src/test/screen/java', 'src/test/gauge/java'])
         resources.setSrcDirs(['src/test/gauge/resources'])
         compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
         runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
@@ -51,7 +51,9 @@ if (providers.gradleProperty('gaugeTrash').getOrElse('false').toBoolean()) {
 def gaugeTestRunId = providers.gradleProperty('gaugeTestRunId').getOrElse("${System.currentTimeMillis()}")
 if (!(gaugeTestRunId ==~ /[A-Za-z0-9_-]+/)) throw new GradleException('Invalid gaugeTestRunId')
 def gaugeTestServerDirectory = file("run/gauge-tests/server-${gaugeTestRunId}")
-def gaugeTestClientDirectory = file('run/gauge-tests/client')
+def gaugeProfile = providers.gradleProperty('gaugeProfile').getOrElse('client')
+if (!(gaugeProfile ==~ /[A-Za-z0-9_-]+/)) throw new GradleException('Invalid gaugeProfile')
+def gaugeTestClientDirectory = file("run/gauge-tests/${gaugeProfile}")
 neoForge.runs {
     gaugeTestServer {
         type = 'gameTestServer'

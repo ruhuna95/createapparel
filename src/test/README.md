@@ -3,10 +3,12 @@
 ## 実2クライアントのMultiplayer検証
 
 ```powershell
-.\src\test\run-multiplayer.ps1 -Offline
+.\src\test\run-multiplayer.ps1 -Offline -AcceptEula
 ```
 
-Java 21を使用し、`JAVA_HOME`もJDK 21へ設定する。専用source setの`src/test/multiplayer/`と`multiplayer-tests.gradle`で、127.0.0.1だけに待ち受ける通常Dedicated Serverと、異なる名前のClient A/Bを別JVMで起動する。新規の`run/multiplayer-tests/<RunId>/`だけを使用し、既存RunIdの上書きは拒否する。ポートの既定値は25585で、必要なら`-Port`を指定する。開発環境ではNeoForgeのIDE実行判定を使用し、EULA承諾ファイルは自動作成しない。
+Java 21を使用し、`JAVA_HOME`もJDK 21へ設定する。専用source setの`src/test/multiplayer/`と`multiplayer-tests.gradle`で、127.0.0.1だけに待ち受ける通常Dedicated Serverと、異なる名前のClient A/Bを別JVMで起動する。新規の`run/multiplayer-tests/<RunId>/`だけを使用し、既存RunIdの上書きは拒否する。ポートの既定値は25585で、必要なら`-Port`を指定する。Minecraft EULAに同意した場合のみ `-AcceptEula` を指定し、検証サーバーに承諾ファイルを作成する。
+
+実MOD検証は `-AnimationMods run/gauge-tests/both020/mods` のように、対象のJARと依存MODを入れたディレクトリを指定する。各JARをサーバーと両クライアントの隔離環境にコピーする。両者の衣服同期後、各クライアントで追跡中の自分と相手に実MODのクリップを適用する。MP_ANIMATION の changed と各視点の PNG を照合し、変化のないクリップは再生成功に含めない。
 
 Apparelの自己／他Player同期、同じWardrobeからの実C2Sスタイル変更、Mannequin／Wall Hanger／Rack／Citizenの変更同期、Loomの糸表示、通常／Gateway／CrossingのRoute View、死亡と実Respawn、次元移動と再Tracking、両ClientとServerの実Chunk unload／reloadを検査する。続いて同じWorldを別JVMで再起動し、保存されたEntity UUID・装備・表示・Marker IDと再Login同期を照合する。操作指示・期待値・完了通知だけを共有ファイルへ出し、Clientの同期状態は製品の通信経路から受け取った状態で検査する。
 
@@ -16,7 +18,7 @@ Apparelの自己／他Player同期、同じWardrobeからの実C2Sスタイル�
 
 Citizen WALK／Gateway移動／Crossing待機／迂回と予算の詳細は既存Dedicated GameTestも併用する。独立アカウントの認証・外部ネットワーク遅延・別PCのGPU性能・他MODとの互換試験を、このlocalhost検証の結果に含めない。
 
-死亡Fixtureは`keepInventory=true`で、Clientから通常のRespawn要求を送る。Citizenの変更同期・保存FixtureはNoAIの静止個体を使い、実WALK・Navigationと待機条件は共通Dedicated GameTestで別に確認する。
+死亡Fixtureは`keepInventory=true`で、ClassicとSlimの2人がそれぞれ通常のRespawn要求を送る。両Clientで腕型、体型、肌色、着衣、防具表示を死亡前後・次元移動・再接続後に照合する。Citizenの変更同期・保存FixtureはNoAIの静止個体を使い、実WALK・Navigationと待機条件は共通Dedicated GameTestで別に確認する。
 
 ## Escalatedと市民の地形移動
 
@@ -91,7 +93,7 @@ Citizen WALK／Gateway移動／Crossing待機／迂回と予算の詳細は既�
 
 `FashionTagTest`は補正順、TARGET適格性、CLIMATE変更拒否、再読込相当の置換と全同梱データを検証する。`src/test/resources/garment/fashion-tag-combinations.tsv`は仕様資料の全115衣服・516組から独立に転記した期待値であり、実装から生成しない。全許可Designとの過不足、最終タグの完全一致、Definitionの通信往復後も同じ解決結果になることを確認する。資料のタグを変更した場合は期待値も更新する。`revisedFashionTagsLoadOnTheServerAndKeepDesignSpecificEligibility`は実Serverのリソース読込と、Creeper柄TシャツのAdult適格性・他衣服のkids維持・靴下とセーターの補正差などを検査する。`PhotoLayoutMathTest`はFIT/FILLの縦横比と位置寄せを検証する。
 
-写真ベースのデフォルト広告と最大9シーンの配信は`AdvertisementScenesTest`で、3種の同梱SNBT・9シーンの順序／ループ／クロスフェード境界・Packet往復と件数上限・デフォルト媒体のLayout保存を検査する。`FashionRetailGameTests`の`defaultAdvertisementsUseWorldPhotosAndPostersDoNotOpenMenus`、`broadcasterStoresNinePhotosPublishesOnCloseAndReturnsItems`、`panelLayoutsAreStagedAndSignageSceneEditsDoNotRewriteBroadcasts`、`legacyAdvertisementChannelsAndUnconfiguredGlobalPanelsMigrate`で、ポスター非GUI・発光15・配信機の9実物枠と疎な同一写真のNBT保存・閉鎖時確定・権限／旧Menu拒否・破壊時返却・配信データ保持・旧単独シーン／global移行を検査する。Retailの警告は全シーンの可視衣服を確認する。
+写真ベースのデフォルト広告と最大9シーンの配信は`AdvertisementScenesTest`で、3種の同梱SNBT・9シーンの順序／ループ／クロスフェード境界・Packet往復と件数上限・デフォルト媒体のLayout保存を検査する。`FashionRetailGameTests`の`defaultAdvertisementsUseWorldPhotosAndPostersDoNotOpenMenus`、`broadcasterStoresNinePhotosPublishesOnCloseAndReturnsItems`、`panelLayoutsAreStagedAndSignageSceneEditsDoNotRewriteBroadcasts`、`legacyAdvertisementChannelsAndUnconfiguredGlobalPanelsMigrate`で、ポスター非GUI・発光15・配信機の9実物枠と疎な同一写真のNBT保存・閉鎖時確定・権限／旧Menu拒否・破壊時返却・配信データ保持・旧単独シーン／global移行を検査する。
 
 Fashion Client内の`AdvertisementSceneClientChecks`は、看板の3×2比率プレビューと6設定のみの画面、サイネージの2×3比率・チャンネル・9シーン選択、配信機の3×3枠への実SHIFT移動、チャンネル入力でのEキー、閉鎖時保存、公開写真非変更とJEI非表示を検査する。画像は`build/fashion-billboard-settings.png`、`fashion-signage-scene-settings.png`、`fashion-broadcaster-nine-scenes.png`、`fashion-signage-crossfade.png`。写真編集はインベントリ／衣服枠を持たない`PhotoEditScreen`の6設定＋保存だけとし、`fashion-photo-edit-fixed-direction.png`へ撮影する。
 
@@ -125,17 +127,12 @@ JEI有効の`runFashionTestClient`はCreate標準デプロイヤーでの写真U
 
 共通GameTestの`GarmentCreativePresetsGameTests`はメインタブの実表示順（先頭の道具、鏡の後の店舗／広告媒体、末尾の写真用品とスポーンエッグ）と衣類タブの独立した外観Stackを検証する。
 
-共通GameTestの`FashionRetailGameTests`は実Registry・Storage・Create Seatを使い、撮影料金・無課金失敗・購入時の1着減算と購入元ID、矩形連結と分割、ポスター片側破壊、同一NBTの写真2枚複製／デプロイヤー印刷時の写真非消費、通常／Shiftクラフトと満杯失敗、配信機4方向、共有チャンネル、市民との会話停止／閉鎖後の実歩行再開と単独セッションを確認する。媒体の製作は紙4枚→ポスター1個と、ポスター1個＋ガラス板1枚→看板パネル2個を実2×2 Gridで検証し、写真と媒体をクラフトしても印刷できないことを確認する。
+共通GameTestの`FashionRetailGameTests`は実Registry・Storage・Create Seatを使い、撮影料金・無課金失敗、矩形連結と分割、ポスター片側破壊、同一NBTの写真2枚複製／デプロイヤー印刷時の写真非消費、通常／Shiftクラフトと満杯失敗、配信機4方向、共有チャンネル、市民との会話停止／閉鎖後の実歩行再開と単独セッションを確認する。媒体の製作は紙4枚→ポスター1個と、ポスター1個＋ガラス板1枚→看板パネル2個を実2×2 Gridで検証し、写真と媒体をクラフトしても印刷できないことを確認する。
 
 同一Citizenのスマートフォン／カメラ共通の一人専有は`phoneAndCameraShareOneExclusiveCitizenSession`で全4組合せを検査する。`invalidCitizenSessionsReleaseForDisconnectReplacementAndDimensionChange`と`exclusiveCitizenInteractionReleasesInvalidOwners`は閉鎖・切断・死亡・距離・Dimension・Menu差替え後の解放、`directCameraMenusCannotBypassAnOccupiedCitizenOrCharge`は不正な直接Menu生成の拒否／無課金と別Citizenの独立性、`replacingOwnCitizenMenuKeepsTheNewMenuExclusive`は同じ本人の切替と遅延終了通知の無効化を検査する。`CitizenMenuGameTests`の`exclusiveMenusRejectOtherPlayersAndPhoneRequiresActualHand`と`CitizenBehaviorGameTests`の`poseEditingIsExclusiveAndHandoverUsesTheNewSessionBase`も、衣服／見た目／行動／向きへの他人の変更拒否と引継ぎを確認する。
 
 `FashionObservationGameTests`はマネキンと広告3種の実Sourceを使い、通常／色付き／遮光ガラス・板ガラス・多重ガラス越しの観察、ガラス奥の壁・鉄格子による遮蔽、背後の観察拒否、他市民の視認条件の維持を確認する。未ロードChunkを視線判定で強制ロードしないことも検査する。観察済み履歴で判定し、購入抽選の成功率には依存しない。
 
-`RetailSetupGameTests`は正面シートの4方向・同高／1段下と範囲外拒否、通常使用でのスマートフォン選択、在庫の色一致と不足・補充、サイネージ配信更新、索引の解除・撤去、広告で見えない衣服とレジ再設置の誤警告防止を検査する。1024スロットの試験は1巡回256スロットの予算、90tick以上無変更なら再走査しないキャッシュ、実extract／insertの通知による再照合、接続数、simulateのみで在庫を消費しないことも確認する。
-
-同クラスは、同一tickの選択スロット往復Packet・同一内容のスマートフォン再同期の維持・異なるデータのスマートフォンへの交換・副手での解除、チェストの結合／片側破壊／保存復元／同座標の別ブロック拒否／結合リンク重複除去、Create保管庫のX／Z方向の幅・長さ・代表変更と構成在庫の変更通知も検査する。縦型の共通APIはY軸のテスト専用`Inventory`実装で検査し、特定アドオン実MODでの互換試験とは区別する。
-
-リンク操作の試験は、空手のレジ使用でメッセージがないこと、在庫・マネキン・広告3種でリンク／解除／再リンクと各1回の成功通知が一致すること、連結広告の非代表パネルから全体を解除できること、展示物索引からも解除されることを確認する。`ProductionGuideTest`は日英の明示的なリンク／解除文と旧通常操作メッセージの撤去を検査する。
 
 ```powershell
 .\gradlew.bat -PjeiEnabled=false test --tests '*FashionTagTest' --tests '*PhotoLayoutMathTest'
@@ -144,15 +141,22 @@ JEI有効の`runFashionTestClient`はCreate標準デプロイヤーでの写真U
 .\gradlew.bat -PjeiEnabled=false runFashionTestClient
 ```
 
-専用Clientは`src/test/fashion/`、設定は`src/test/fashion-tests.gradle`、隔離Worldは`run/fashion-tests/client/`。撮影GUI、縦横広告、撮影元消滅後の表示、3媒体、Channel差分同期、Player Skinのフォールバック、Resource Reloadを実行する。作成済み5種をHotbarへ並べてモデル欠落を確認し、レジと配信機も設置する。市民の服装ロックは18pxの正方形位置とTooltip、解除／ロックの実同期と画像を確認する。成功印は`FASHION_CLIENT_QA_SUCCESS`、画像は`build/fashion-*.png`。
+専用Clientは`src/test/fashion/`、設定は`src/test/fashion-tests.gradle`、隔離Worldは`run/fashion-tests/client/`。撮影GUI、縦横広告、撮影元消滅後の表示、3媒体、Channel差分同期、Player Skinのフォールバック、Resource Reloadを実行する。作成済み5種をHotbarへ並べてモデル欠落を確認し、販売用展示と配信機も設置する。市民の服装ロックは18pxの正方形位置とTooltip、解除／ロックの実同期と画像を確認する。成功印は`FASHION_CLIENT_QA_SUCCESS`、画像は`build/fashion-*.png`。
 
 独立2Client間の承認操作、外部アカウントの実スキン変更、VS2実MOD、大量広告のMSPT/FPSベンチマークをこの専用試験で代替しない。
 
-同Clientの`RetailClientChecks`は実NetworkとゴーグルOverlayを使い、開店／閉店・店員／在庫状態と接続数、変更通知による在庫不足と補充後の解除、主手／副手のスマートフォンでの4種類のリンク枠、道具解除後の枠消去、Shift詳細の撤去、店舗Ponderの再生・リプレイを検査する。Ponderは6説明への短縮と、村人が実SeatEntityに乗車してCreateの乗員位置にいることを検査する。日英のGoggles／Ponder画像は`build/retail-*.png`、着席画像は`retail-ponder-cashier.png`、成功印は`RETAIL_CLIENT_QA_SUCCESS`（全体完了は`FASHION_CLIENT_QA_SUCCESS`）。
+### 0.2.0 の検証
 
-同検証の末尾で、ラージチェスト化の構成同期・全体枠・接続数1、元側の破壊後の残存チェスト枠、実選択スロットPacketによる設定解除も検査する。画像は`build/retail-large-chest-highlight.png`と`build/retail-surviving-chest-highlight.png`。
+- `runFashionTestClient -PfashionProfile=ui -PprofileScreens=true -PjeiEnabled=false` で `build/ui/` に保存する。左右の袋は静止、歩行、走行、視点変更、両手のスイング、インベントリ、三人称、鏡を比較する。GUIは `clarity-画面名-番号-0.png` と `-10.png` で背景ぼかし両端を比較する。ワードローブ、ゲージ、ルートは `runGaugeTestClient -PgaugeSkipClipboard=true -PjeiEnabled=false` の `build/clarity-*.png` を使う。
+- Sodium と Iris は `run/fashion-tests/ui/mods/` に配置する。シェーダーの ON と OFF で別のプロファイル名を使い、Iris の起動ログ、`IRIS_MIRROR_OK`、広告パネルと鏡の画像を確認する。ON では反射ターゲットがゼロ、OFF では人物を含む動的反射になる。
+- `runFashionTestClient -PphotoSkin=<UUID> -PfashionProfile=skin -PjeiEnabled=false` は、参加していないプレイヤーの署名付きスキン取得にネットワークを使用する。独自スキンを持つ公開プロフィールを指定し、初回・リロード・再接続の `PHOTO_SKIN_OK` と `offline-skin-*.png` を照合する。
+- PAL 環境では `PAL_FIRST_PERSON_PASSED` の左右の袖と肌の表示、曲げ対応の有無を確認する。標準の PAL 1.1.7 では、肌が曲がらない場合に bend 値だけを変えても衣服の画像は変化しない。
 
-設定中の対象注視は、実カーソルと開始／解除のNetwork同期でラージチェスト・非代表広告パネル・マネキンを検査し、未リンク対象・リンク解除・設定終了・画面表示・副手・スロット往復による表示切替を確認する。画像は`build/retail-setting-{storage,advertisement,mannequin}.png`。`RetailLinkSessionPacketTest`はレジ参照・両手・9スロットの往復、1byteの解除通知、不正スロットの拒否を検査する。
+- `CommerceGameTests` で販売登録、在庫、価格変更、会計、袋、配達と市民経済を確認する。広告の編集結果はサーバーでメニューが閉じてから検査する。
+- `runGaugeTestClient -PgaugeRenderClient=true -PgaugeProfile=poses -PjeiEnabled=false` は `run/gauge-tests/poses/mods/` に置いた任意MODで実行する。空のプロファイル、PlayerAnimator、PAL、両者併用を分ける。Better Combat と Emotecraft は各MODの実クリップを使用する。Custom Player Animations と Take a Seat! は PAL のコントローラーを使用する。Combat Roll と TaCZ も同じプロファイルで検査できる。ログの対象クリップ名と終了マーカーを確認する。APPAREL_CLIP_MASKED は最終モデルに反映されなかったクリップで、再生成功に含めない。
+- `runGaugeTestClient -PgaugeDisplayPerformance=true -PjeiEnabled=false` で固定視点の9場面を順に計測する。比較時には両版の検証ソースを揃え、別のゲームを同時起動しない。100 tick 後の240フレームと最終フレームで表示できた写真枚数を記録する。
+- `runFashionTestClient -PphotoBatch=qa -PjeiEnabled=false` は写真キャッシュの容量、保留、破棄と再接続を検査する。チャンクは別に `-PchunkChecks=true` で実行する。
+- 旧版の配布JARを `build/libs/` に用意し、`migrationProbeJar prepareProductionLaunch` を実行する。EULAへの同意後、`python src/test/release/release_migration.py --accept-eula --installation run/production-tests/v011-audit` を実行する。installation は NeoForge サーバーの `s/libraries` がある検証ディレクトリを指定する。Numismatics の実通貨試験には `--numismatics <JARのパス>` を加える。旧版、更新、再起動のセーブとログを `run/retail-migration/` に分けて保存する。
 
 ## 配置と実行区分
 
@@ -237,7 +241,7 @@ ForgeのGameTest起動は、設定を省略するとランダムseedの通常地
 
 実市民のCPU試験は実時間10秒以上のwarmup後、400tickのMSPTを出力する。既存のACTIVE／THROTTLEDと探索予算を維持し、各停止診断フラグは指定しない。保存規模の試験とは実Entity数が異なる。
 
-`DisplayPerformanceClientChecks`は新規の隔離Worldで、各種類0→32→128個のMannequin／Wall Hanger／Rackを配置する。Rackは各2着、他は各1着。各段階の準備後100Client tickを待ち、1280×720・VSyncなし・FPS設定260（無制限）で240frameを測り、平均／p95 frame時間、ロード済みMannequin／BE数、製品RendererにSnapshotが作られたMannequin数、合成Texture数、Integrated Server平均MSPTを`DISPLAY_PERFORMANCE`へ出す。Snapshotの照会は測定後に一度だけ行い、毎frameのdraw数とは区別する。定常frameで新しい合成Textureが作られないことも要求する。数値を速度の合否閾値には使わない。画像は`build/display-performance-{0,32,128}.png`、成功印は`DISPLAY_PERFORMANCE_CLIENT_PASSED`。
+`DisplayPerformanceClientChecks`は新規の隔離Worldで、Citizen 32人、鏡2面、広告写真40枚、Rack 32台、Mannequin 32体を別々に測り、続けて各種類32→128個のMannequin／Wall Hanger／Rackと複合場面を計測する。Rackは各2着、他は各1着。各段階の準備後100Client tickを待ち、1280×720・VSyncなし・FPS設定260（無制限）で240frameを測り、平均／p95 frame時間、ロード済みMannequin／BE数、製品RendererにSnapshotが作られたMannequin数、合成Texture数、Integrated Server平均MSPTを`DISPLAY_PERFORMANCE`へ出す。Snapshotの照会は測定後に一度だけ行い、毎frameのdraw数とは区別する。定常frameで新しい合成Textureが作られないことも要求する。数値を速度の合否閾値には使わない。画像は`build/display-performance-{empty,citizens,mirrors,photos,racks,mannequins,displays32,displays128,mixed}.png`、成功印は`DISPLAY_PERFORMANCE_CLIENT_PASSED`。
 
 経路View通信の単独編集試験は、Chunk準備40tick後に先行QAの残存Citizenと一時的な実行状態を片付ける。測定は従来の240tick、16人、1編集の16Packetとpayload比率を維持する。空Deltaが追加された場合は`ROUTE_VIEW_DELTA`のruntime／load／maintenance Revisionで原因を区別する。
 
@@ -530,12 +534,12 @@ WrapOperation／Redirectの操作引数と戻り値を照合する。
 `ProductionMixinVerifierTest`は誤ったShadow名・型・static、Injection descriptor、呼出し位置、
 設定欠損・登録不一致・refmap・配布混入などを意図的に作り、検査失敗を確認する。
 
-| 設定 | 対象Mixin（全16件） | 照合内容 |
+| 設定 | 対象Mixin（全31件） | 照合内容 |
 | --- | --- | --- |
 | apparel | PlayerApparelMigrationMixin | Entity.load／RETURN |
-| 本体 | RenderSystemAccessor、GameRendererMixin、MirrorGameRendererMixin、MirrorLevelRendererMixin、MirrorMinecraftMixin、CreativeInventoryGaugeMixin | vertexSorting、Mannequin pick、鏡描画、可視section／frustum、render target、Creative slot accessor／invoker |
+| 本体 | RenderSystemAccessor、GameRendererMixin、MirrorGameRendererMixin、MirrorLevelRendererMixin、MirrorMinecraftMixin、CreativeInventoryGaugeMixin、ShoppingBagHandMixin、PalRenderMixin、ModelPartAccessor、HumanoidArmorLayerMixin、CustomHeadLayerMixin、ElytraLayerMixin、BacktankArmorLayerMixin | 防具・袋・アニメーション、 vertexSorting、Mannequin pick、鏡描画、可視section／frustum、render target、Creative slot accessor／invoker |
 | photo | CraftingMenuAccessor、CraftingInputMixin | TransientCraftingContainer.menu、CraftingInputへの状態追加 |
-| retail | RetailBlockEntityMixin、RetailLevelMixin、RetailItemHandlerMixin、RetailCarriedSlotMixin | lifecycle、Level変更、NeoForge handlerの各descriptor、ServerPlayer shadowとPacketUtilsのINVOKE |
+| retail | RetailBlockEntityMixin、RetailCarriedSlotMixin、RegisterDisplayMixin、ShoppingListMixin、ShoppingListItemMixin、CheckoutMixin、BagOutputMixin、PackageOrderMixin、RepackageMixin、MixedTableClothMixin、StockScreenMixin、BagTrayMixin | 会計、梱包、店舗操作 |
 | destroy | LegacyElementMixin | private constructor Invoker／clinit末尾、remap=false、optional plugin |
 | destroy_jei | DestroyJeiMixin | registerRecipes／HEAD、remap=false、Destroy＋JEIのoptional plugin |
 | jei | ScreenHelperMixin | getGuiProperties／HEAD、remap=false、JEIのoptional plugin |

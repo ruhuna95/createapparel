@@ -26,15 +26,18 @@ import java.util.List;
 import java.util.Optional;
 
 public final class ItemGuideTooltipChecks {
-    private static final List<String> ITEMS = List.of("smart_phone", "citizen_gauge", "spinning_machine", "loom",
+    private static final List<String> ITEMS = List.of("smart_phone", "bagger", "re_bagger", "citizen_gauge", "spinning_machine", "loom",
             "sewing_machine", "wardrobe", "wall_hanger", "clip_wall_hanger", "clothing_rack", "clip_clothing_rack",
-            "cash_register", "poster", "billboard_panel", "signage_panel", "advertising_photo");
+            "poster", "billboard_panel", "signage_panel", "advertising_photo");
 
     private ItemGuideTooltipChecks() { }
 
     public static void check() {
         require(!Screen.hasShiftDown(), "Normal tooltip checks require Shift to be released");
         checkGarments();
+        checkSaleGuide(stack("clothing_rack"), "rack");
+        checkSaleGuide(stack("clip_clothing_rack"), "rack");
+        checkSaleGuide(com.rexhub.createapparel.init.ModItems.FULL_MANNEQUIN_WHITE_CLASSIC.get().getDefaultInstance(), "mannequin");
         for (String id : ITEMS) {
             var stack = stack(id);
             var guide = ItemGuide.forItem(stack.getItem());
@@ -188,5 +191,20 @@ public final class ItemGuideTooltipChecks {
 
         @Override
         public boolean isPauseScreen() { return false; }
+    }
+
+    private static void checkSaleGuide(ItemStack stack, String kind) {
+        var player = Minecraft.getInstance().player;
+        var normal = stack.getTooltipLines(player, TooltipFlag.NORMAL);
+        stack.getOrCreateTagElement(com.rexhub.createapparel.commerce.SalesDisplay.KEY);
+        var lines = stack.getTooltipLines(player, TooltipFlag.NORMAL);
+        String key = "guide.createapparel.sale_" + kind + ".tooltip";
+        var summary = TooltipHelper.cutStringTextComponent(I18n.get(key + ".summary"), FontHelper.Palette.STANDARD_CREATE);
+        require(lines.subList(1, 1 + summary.size()).equals(summary), "Sales summary before Shift hint");
+        require(!lines.contains(normal.get(1)), "Hide normal equipment instructions on a sales display");
+        var description = ItemDescription.create(key, FontHelper.Palette.STANDARD_CREATE);
+        require(description != null && description.linesOnShift().size() > summary.size(), "Sales details on Shift");
+        stack.removeTagKey(com.rexhub.createapparel.commerce.SalesDisplay.KEY);
+        require(stack.getTooltipLines(player, TooltipFlag.NORMAL).equals(normal), "Restore regular tooltip after unregistering");
     }
 }
